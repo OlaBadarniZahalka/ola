@@ -3,13 +3,14 @@
 #  Final (preliminary) analysis version + figures:
 #    * without CI_9
 #    * only children with BOTH eyes-closed and eyes-open data
-#    * outliers removed: |value - median| > 2.5 MAD within Group x Condition x ROI
+#    * OUTLIER_RULE: "none" (main analysis), "SD2", "MAD2.5" or "IQR1.5"
+#      (EEG values only, within Group x Condition x ROI; sensitivity analyses)
 #    * age (centred) as covariate
 #
 #  Inputs (in BASE_DIR):
 #    LMM_results/ROI_means_per_subject.csv, ages_per_subject.csv,
 #    out_come_mesures_apperiodec.xlsx
-#  Output: BASE_DIR/final_results/  (summary.txt + Fig1..Fig4 .png)
+#  Output: BASE_DIR/final_results_<rule>/  (summary.txt + Fig1..Fig4 .png)
 # =============================================================================
 
 pkgs <- c("lme4", "lmerTest", "emmeans", "dplyr", "tidyr", "ggplot2", "readr", "readxl")
@@ -23,11 +24,10 @@ suppressPackageStartupMessages({
 BASE_DIR <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis"
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) >= 1) BASE_DIR <- args[1]
-OUT_DIR <- file.path(BASE_DIR, "final_results")
-dir.create(OUT_DIR, showWarnings = FALSE)
 
 EXCLUDE <- c("CI_9")
-MAD_CUT <- 2.5
+OUTLIER_RULE <- "none"   # "none" | "SD2" | "MAD2.5" | "IQR1.5"
+if (length(args) >= 2) OUTLIER_RULE <- args[2]
 COL <- c(NH = "#257de0", CI = "#f47230")
 ROI_ORDER <- c("Frontal", "FrontoCentral", "Temporal", "CentroParietal", "Occipital")
 COND_LAB <- c(closed = "Eyes closed", open = "Eyes open")
@@ -63,8 +63,16 @@ d0 <- roi %>% left_join(ages, by = "Subject_ID") %>% left_join(beh, by = "Subjec
          Subject_ID = factor(Subject_ID),
          Age_c = Age_years - mean(Age_years[!duplicated(Subject_ID)]))
 
-# MAD 2.5 outlier flags per DV, within Group x Condition x ROI
-flag <- function(x) abs(x - median(x)) > MAD_CUT * mad(x)
+OUT_DIR <- file.path(BASE_DIR, paste0("final_results_", OUTLIER_RULE))
+dir.create(OUT_DIR, showWarnings = FALSE)
+
+# outlier flags per DV, within Group x Condition x ROI
+flag <- function(x) switch(OUTLIER_RULE,
+  none     = rep(FALSE, length(x)),
+  SD2      = abs(x - mean(x)) > 2 * sd(x),
+  MAD2.5   = abs(x - median(x)) > 2.5 * mad(x),
+  IQR1.5   = { q <- quantile(x, c(.25, .75)); i <- q[2] - q[1]; x < q[1] - 1.5 * i | x > q[2] + 1.5 * i },
+  stop("unknown OUTLIER_RULE"))
 d0 <- d0 %>% group_by(Group, Condition, ROI) %>%
   mutate(out_Exp = flag(Exponent), out_Off = flag(Offset)) %>% ungroup()
 dE <- d0 %>% filter(!out_Exp)
@@ -72,7 +80,7 @@ dO <- d0 %>% filter(!out_Off)
 
 sink(file.path(OUT_DIR, "summary.txt"), split = TRUE)
 cat("FINAL VERSION:", format(Sys.time()), "\n")
-cat("Without", paste(EXCLUDE, collapse = ", "), "| both conditions only | MAD", MAD_CUT, "outliers removed | + age\n")
+cat("Without", paste(EXCLUDE, collapse = ", "), "| both conditions only | outlier rule:", OUTLIER_RULE, "| + age\n")
 cat("Children: CI =", n_distinct(d0$Subject_ID[d0$Group == "CI"]),
     " NH =", n_distinct(d0$Subject_ID[d0$Group == "NH"]), "\n")
 cat("Values removed: exponent", sum(d0$out_Exp), "of", nrow(d0),
