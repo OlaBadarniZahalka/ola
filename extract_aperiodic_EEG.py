@@ -51,15 +51,24 @@ FOLDERS = {
     ("NH", "open"):   "eeg_open_eye",
 }
 
-# Which file to take inside each subject folder.
-# Each subject folder (e.g. eeg_close_CI\1\) holds every processing step:
-#   1_eeg_close_CI.set                              raw
-#   1_eeg_close_CI_ucbip_hlpfilt0130.set            filtered 0.1-30 Hz
-#   1_eeg_close_CI_ucbip_hlpfilt0130_CH28...set     channel / re-reference steps
-#   1_eeg_close_CI_ucbip_hlpfilt0130_ICA_Corr.set   filtered + ICA-cleaned  <- FINAL
-# We use the final one: filtered AND ICA-corrected.
-# (To use the filtered file without ICA instead, set: "*_ucbip_hlpfilt0130.set")
-FILE_PATTERN = "*_ucbip_hlpfilt0130_ICA_Corr.set"
+# Subjects
+SUBJECT_IDS = {
+    "NH": range(2, 33),   # NH 2..32
+    "CI": range(1, 26),   # CI 1..25
+}
+
+# Exact file to read in each subject folder: the LAST processing step
+# (filtered 0.1-30 Hz + ICA-corrected). {id} is replaced by the subject number.
+#   <folder>\<id>\<id>_eeg_close_CI_ucbip_hlpfilt0130_ICA_Corr.set
+FILE_NAMES = {
+    ("CI", "closed"): "{id}_eeg_close_CI_ucbip_hlpfilt0130_ICA_Corr.set",
+    ("NH", "closed"): "{id}_eeg_close_ucbip_hlpfilt0130_ICA_Corr.set",
+    ("CI", "open"):   "{id}_eeg_open_CI_ucbip_hlpfilt0130_ICA_Corr.set",
+    ("NH", "open"):   "{id}_eeg_open_ucbip_hlpfilt0130_ICA_Corr.set",
+}
+# If the exact name is not found (e.g. eyes-open files are named a bit
+# differently), fall back to any "<id>_*_ICA_Corr.set" in that subject folder.
+FALLBACK_PATTERN = "{id}_*_ICA_Corr.set"
 
 OUTPUT_FILE = "ALL_PATIENTS_APERIODIC_DATA_PAPER_ALIGNED.csv"
 SUBJECT_MEAN_FILE = "ALL_PATIENTS_APERIODIC_SUBJECT_MEAN.csv"
@@ -111,25 +120,24 @@ def subject_id_from_path(path):
     return m.group(1) if m else os.path.splitext(os.path.basename(path))[0]
 
 
-def find_files(folder):
-    r"""One file per subject: look only directly inside <folder>\<id>\ (not in
-    sub-folders such as 'graph'). If several files match, take the newest."""
+def find_files(folder, ids, name_template):
+    r"""One file per subject: <folder>\<id>\<exact name>.
+    Only the subject folder itself is searched (not 'graph' etc.)."""
     files = []
-    if not os.path.isdir(folder):
-        return files
-    subs = [d for d in os.listdir(folder) if os.path.isdir(os.path.join(folder, d))]
-    subs.sort(key=lambda d: (0, int(d)) if d.isdigit() else (1, d))
-    for d in subs:
-        hits = glob.glob(os.path.join(folder, d, FILE_PATTERN))
-        if not hits:
-            if d.isdigit():
-                print(f"  [SKIP] subject {d}: no file matching {FILE_PATTERN}")
+    for sid in ids:
+        sub_dir = os.path.join(folder, str(sid))
+        exact = os.path.join(sub_dir, name_template.format(id=sid))
+        if os.path.isfile(exact):
+            files.append(exact)
             continue
-        if len(hits) > 1:
-            hits.sort(key=os.path.getmtime)
-            print(f"  [WARN] subject {d}: {len(hits)} matches, using newest "
+        hits = sorted(glob.glob(os.path.join(sub_dir, FALLBACK_PATTERN.format(id=sid))),
+                      key=os.path.getmtime)
+        if hits:
+            print(f"  [NOTE] subject {sid}: exact name not found, using "
                   f"{os.path.basename(hits[-1])}")
-        files.append(hits[-1])
+            files.append(hits[-1])
+        else:
+            print(f"  [SKIP] subject {sid}: not found {exact}")
     return files
 
 
@@ -271,10 +279,11 @@ def main(base_dir):
     for (group, cond), sub in FOLDERS.items():
         folder = os.path.join(base_dir, sub)
         print(f"\n===== {group} / eyes {cond}: {folder} =====")
-        files = find_files(folder)
-        print(f"  {len(files)} subject files found")
+        ids = list(SUBJECT_IDS[group])
+        files = find_files(folder, ids, FILE_NAMES[(group, cond)])
+        print(f"  {len(files)} / {len(ids)} subject files found")
         if not files:
-            print("  [WARN] no files found - check the folder name / FILE_PATTERN")
+            print("  [WARN] no files found - check the folder name / FILE_NAMES")
         for n, path in enumerate(files, 1):
             print(f"  [{n}/{len(files)}] {os.path.basename(path)}", end=" ... ")
             try:
