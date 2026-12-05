@@ -29,12 +29,17 @@ BASE_DIR <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis"
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) >= 1) BASE_DIR <- args[1]
 
+# Children to exclude completely (same as in aperiodic_LMM.R), e.g. c("CI_9")
+EXCLUDE_SUBJECTS <- c()
+
 IN_FILE <- file.path(BASE_DIR, "LMM_results", "ROI_means_per_subject.csv")
 OUT_DIR <- file.path(BASE_DIR, "LMM_results", "outliers")
+if (length(EXCLUDE_SUBJECTS) > 0)
+  OUT_DIR <- paste0(OUT_DIR, "_without_", paste(EXCLUDE_SUBJECTS, collapse = "_"))
 dir.create(OUT_DIR, showWarnings = FALSE, recursive = TRUE)
 
 # ---- SETTINGS ---------------------------------------------------------------
-SD_CUT  <- 2      # your rule
+SD_CUT  <- 2      # your rule (1.5 is NOT recommended: removes ~13% of normal data)
 MAD_CUT <- 2.5    # Leys et al. 2013 recommendation, for comparison
 
 # ---- LOAD -------------------------------------------------------------------
@@ -43,7 +48,11 @@ d <- read_csv(IN_FILE, show_col_types = FALSE) %>%
          Condition = factor(Condition, levels = c("closed", "open")),
          ROI       = factor(ROI, levels = c("Frontal", "FrontoCentral", "Temporal",
                                             "CentroParietal", "Occipital")),
-         Subject_ID = factor(Subject_ID))
+         Subject_ID = factor(Subject_ID)) %>%
+  filter(!(as.character(Subject_ID) %in% EXCLUDE_SUBJECTS)) %>%
+  droplevels()
+if (length(EXCLUDE_SUBJECTS) > 0)
+  cat("Excluding children:", paste(EXCLUDE_SUBJECTS, collapse = ", "), "\n")
 
 options(contrasts = c("contr.sum", "contr.poly"))
 emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
@@ -127,6 +136,7 @@ sink(file.path(OUT_DIR, "outlier_report.txt"), split = TRUE)
 cat("OUTLIER SENSITIVITY  -", format(Sys.time()), "\n")
 cat(sprintf("Rules: SD2 = |x - mean| > %.1f SD ; MAD2.5 = |x - median| > %.1f MAD\n",
             SD_CUT, MAD_CUT))
+cat("Excluded children:", if (length(EXCLUDE_SUBJECTS)) paste(EXCLUDE_SUBJECTS, collapse = ", ") else "none", "\n")
 cat("Flagged within each Group x Condition x ROI cell, separately per DV.\n\n")
 
 cat("Values removed:\n")
