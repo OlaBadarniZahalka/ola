@@ -255,6 +255,43 @@ def process_file(path, group, cond, qc_dir):
     return rows, len(present), missing
 
 
+PSD_FILE = "ALL_PATIENTS_PSD.csv"
+
+
+def psd_rows(path, group, cond):
+    """Power spectra (µV²/Hz, linear) of the valid channels of one recording."""
+    sid = subject_id_from_path(path)
+    inst = load_eeg(path)
+    lookup = {ch.upper(): ch for ch in inst.ch_names}
+    present = [lookup[c.upper()] for c in VALID_CHANNELS if c.upper() in lookup]
+    if not present:
+        return []
+    psds, freqs = compute_psd(inst, present)
+    rows = []
+    for ch, p in zip(present, psds):
+        r = dict(Group=group, Condition=cond, Subject=sid, Channel=ch)
+        r.update({f"{f:.2f}": v for f, v in zip(freqs, p)})
+        rows.append(r)
+    return rows
+
+
+def main_psd(base_dir):
+    """Save only the power spectra (for the classic spectrum figure); no FOOOF."""
+    rows = []
+    for (group, cond), sub in FOLDERS.items():
+        folder = os.path.join(base_dir, sub)
+        files = find_files(folder, list(SUBJECT_IDS[group]), FILE_NAMES[(group, cond)])
+        print(f"===== {group} / eyes {cond}: {len(files)} files =====")
+        for n, path in enumerate(files, 1):
+            print(f"  [{n}/{len(files)}] {os.path.basename(path)}")
+            try:
+                rows.extend(psd_rows(path, group, cond))
+            except Exception as e:
+                print(f"  [ERROR] {e}")
+    out = safe_to_csv(pd.DataFrame(rows), os.path.join(base_dir, PSD_FILE))
+    print(f"\n[DONE] power spectra saved: {out}  ({len(rows)} channel spectra)")
+
+
 def safe_to_csv(df, path):
     """Write CSV; if the file is locked (open in Excel / Dropbox sync) use a new name."""
     try:
@@ -327,5 +364,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-dir", default=BASE_DIR,
                     help="folder that contains eeg_close_CI, eeg_close_eye, ...")
+    ap.add_argument("--psd-only", action="store_true",
+                    help="only save the power spectra (ALL_PATIENTS_PSD.csv), no FOOOF")
     args = ap.parse_args()
-    main(args.base_dir)
+    if args.psd_only:
+        main_psd(args.base_dir)
+    else:
+        main(args.base_dir)

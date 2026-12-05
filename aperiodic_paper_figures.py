@@ -130,13 +130,101 @@ def fig_topo(d, out):
                   "CI_minus_NH_age_adj": diff}).to_csv(os.path.join(out, "topography_values.csv"), index=False)
 
 
+def fig_classic(d, base, out, example=None):
+    """Classic spectrum figure (needs ALL_PATIENTS_PSD.csv from
+    extract_aperiodic_EEG.py --psd-only):
+      A  one child's ROI-average spectrum with the FOOOF fit
+         (data, full model, aperiodic component, periodic peaks shaded)
+      B  group-average spectra (log-log) with the group aperiodic fits, eyes closed / open
+    """
+    from fooof import FOOOF
+    psd_path = os.path.join(base, "ALL_PATIENTS_PSD.csv")
+    if not os.path.exists(psd_path):
+        print(f"[SKIP] classic spectrum figure: {psd_path} not found "
+              "(run extract_aperiodic_EEG.py --psd-only first)")
+        return
+    p = pd.read_csv(psd_path)
+    p["Channel"] = p["Channel"].replace({"PZ": "Pz"})
+    p["Subject_ID"] = p["Group"] + "_" + p["Subject"].astype(str)
+    fcols = [c for c in p.columns if c.replace(".", "", 1).isdigit()]
+    freqs = np.array([float(c) for c in fcols])
+    # same children and QC-passed ROI channels as the statistics
+    keep = d[d["Channel"].isin(ROI_CH)][["Subject_ID", "Condition", "Channel"]]
+    p = p.merge(keep, on=["Subject_ID", "Condition", "Channel"])
+    sp = p.groupby(["Group", "Subject_ID", "Condition"])[fcols].mean().reset_index()  # linear mean
+    m = (freqs >= 1) & (freqs <= 25)
+    f = freqs[m]
+
+    fig = plt.figure(figsize=(13, 4.6))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.1, 1, 1], wspace=0.28)
+
+    # ---- A: example child
+    ax = fig.add_subplot(gs[0])
+    if example is None:                      # NH child with median exponent, eyes closed
+        par = d[(d.Group == "NH") & (d.Condition == "closed") & d.Channel.isin(ROI_CH)] \
+            .groupby("Subject_ID")["Exponent"].mean()
+        example = (par - par.median()).abs().idxmin()
+    row = sp[(sp.Subject_ID == example) & (sp.Condition == "closed")]
+    fm = FOOOF(peak_width_limits=[1, 8], max_n_peaks=6, min_peak_height=0.1,
+               peak_threshold=2.0, aperiodic_mode="fixed", verbose=False)
+    fm.fit(freqs, row[fcols].values[0], [1, 25])
+    ff = fm.freqs
+    ap_fit = fm.aperiodic_params_[0] - fm.aperiodic_params_[1] * np.log10(ff)
+    ax.plot(ff, fm.power_spectrum, color="#b5b5b5", linewidth=3.5, label="Power spectrum")
+    ax.plot(ff, fm.fooofed_spectrum_, color="#222222", linewidth=1.5, label="FOOOF model")
+    ax.plot(ff, ap_fit, color="#222222", linewidth=1.5, linestyle="--", label="Aperiodic component")
+    ax.fill_between(ff, ap_fit, fm.fooofed_spectrum_, where=fm.fooofed_spectrum_ > ap_fit + 0.02,
+                    color="#d9d9d9", alpha=0.8, linewidth=0, label="Periodic (oscillatory) peaks")
+    ax.set_xlabel("Frequency (Hz)")
+    ax.set_ylabel("Power (log10 \u00b5V\u00b2/Hz)")
+    ax.set_title(f"A  Example child, eyes closed\nexponent = {fm.aperiodic_params_[1]:.2f}, "
+                 f"R\u00b2 = {fm.r_squared_:.2f}", loc="left", fontweight="bold", fontsize=11)
+    ax.legend(frameon=False, fontsize=9, loc="upper right")
+    ax.grid(axis="y", color="#e6e6e6", linewidth=0.8)
+
+    # ---- B, C: group spectra
+    roi = d[d["Channel"].isin(ROI_CH)]
+    par = roi.groupby(["Group", "Subject_ID", "Condition"])[["Offset", "Exponent"]].mean().reset_index()
+    axes = [fig.add_subplot(gs[1]), fig.add_subplot(gs[2])]
+    for ax, cond, letter in zip(axes, ["closed", "open"], ["B", "C"]):
+        for g in ["NH", "CI"]:
+            x = np.log10(sp[(sp.Group == g) & (sp.Condition == cond)][fcols].values[:, m])
+            mu = x.mean(0)
+            ci = stats.t.ppf(0.975, len(x) - 1) * x.std(0, ddof=1) / np.sqrt(len(x))
+            ax.fill_between(f, mu - ci, mu + ci, color=COL[g], alpha=0.15, linewidth=0)
+            ax.plot(f, mu, color=COL[g], linewidth=2, label=f"{g} (n = {len(x)})")
+            pp = par[(par.Group == g) & (par.Condition == cond)]
+            ax.plot(f, pp.Offset.mean() - pp.Exponent.mean() * np.log10(f), color=COL[g],
+                    linewidth=1.3, linestyle="--")
+        ax.set_xscale("log")
+        ax.set_xticks([1, 2, 5, 10, 20])
+        ax.set_xticklabels(["1", "2", "5", "10", "20"])
+        ax.set_xlim(1, 25)
+        ax.set_xlabel("Frequency (Hz, log scale)")
+        ax.set_title(f"{letter}  Group spectra, {COND_LAB[cond].lower()}", loc="left",
+                     fontweight="bold", fontsize=11)
+        ax.grid(axis="y", color="#e6e6e6", linewidth=0.8)
+        ax.legend(frameon=False, fontsize=9, loc="lower left")
+    axes[0].set_ylabel("Power (log10 \u00b5V\u00b2/Hz)")
+    axes[1].sharey(axes[0])
+    fig.text(0.01, 0.005, "Solid = mean spectrum \u00b1 95% CI across children (18 ROI electrodes); "
+             "dashed = mean aperiodic fit. Without CI_9, children with both conditions.",
+             color="#555555", fontsize=9)
+    fig.subplots_adjust(left=0.06, right=0.99, top=0.85, bottom=0.17)
+    fig.savefig(os.path.join(out, "Fig1_classic_spectra.png"), dpi=300, facecolor="white")
+    plt.close(fig)
+    print(f"[OK] classic spectrum figure (example child: {example})")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-dir", default=r"C:\Users\A\Dropbox\OlaEEG\eeganalysis")
+    ap.add_argument("--example", default=None, help="child for panel A, e.g. NH_12 (default: median NH)")
     a = ap.parse_args()
     out = os.path.join(a.base_dir, "paper_figures")
     os.makedirs(out, exist_ok=True)
     data = load(a.base_dir)
     fig_fits(data, out)
     fig_topo(data, out)
+    fig_classic(data, a.base_dir, out, a.example)
     print("[DONE] Figures saved in:", out)
