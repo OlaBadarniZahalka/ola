@@ -116,6 +116,9 @@ run_lmm <- function(dv) {
   # ---- 4b. FOLLOW-UP CONTRASTS (Holm-corrected across each family) --------
   # Group (CI - NH) overall
   g_all <- summary(pairs(emmeans(m, ~ Group), reverse = TRUE), infer = TRUE)
+  # CI - NH within each condition (averaged over ROIs) -> 2 tests, Holm
+  g_cond <- summary(pairs(emmeans(m, ~ Group | Condition), reverse = TRUE),
+                    by = NULL, adjust = "holm", infer = TRUE)
   # CI - NH in each ROI (averaged over condition)  -> 5 tests, Holm
   g_roi <- summary(pairs(emmeans(m, ~ Group | ROI), reverse = TRUE),
                    by = NULL, adjust = "holm", infer = TRUE)
@@ -130,9 +133,11 @@ run_lmm <- function(dv) {
   cat("\nCI - NH per ROI (Holm):\n");             print(g_roi)
   cat("\nCI - NH per ROI x Condition (Holm):\n"); print(g_rc)
   cat("\nOpen - Closed per Group (Holm):\n");     print(c_grp)
+  cat("\nCI - NH per Condition, averaged over ROIs (Holm):\n"); print(g_cond)
 
   write.csv(as.data.frame(g_roi), file.path(OUT_DIR, paste0(dv, "_CIvsNH_perROI.csv")), row.names = FALSE)
   write.csv(as.data.frame(g_rc),  file.path(OUT_DIR, paste0(dv, "_CIvsNH_perROIxCond.csv")), row.names = FALSE)
+  write.csv(as.data.frame(g_cond), file.path(OUT_DIR, paste0(dv, "_CIvsNH_perCondition.csv")), row.names = FALSE)
   write.csv(as.data.frame(c_grp), file.path(OUT_DIR, paste0(dv, "_OpenVsClosed_perGroup.csv")), row.names = FALSE)
 
   # ---- 4c. SENSITIVITY 1: also allow child-specific condition effect ------
