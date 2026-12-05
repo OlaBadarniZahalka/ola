@@ -15,7 +15,8 @@
 #  in the outcome itself).
 #  Outcomes: Speech in noise (MELE SNR -5), Working memory (Digit span total).
 #  FDR (Benjamini-Hochberg) across the 2 outcomes.
-#  Every analysis is run twice: all children, and without CI_9.
+#  Every analysis is run three times: all children, without CI_9, and
+#  without CI_9 + only children with both conditions.
 # =============================================================================
 
 pkgs <- c("lme4", "lmerTest", "emmeans", "dplyr", "tidyr", "ggplot2", "readr", "readxl")
@@ -116,6 +117,12 @@ run_set <- function(dat, label) {
 
 run_set(dat_all, "All children")
 run_set(dat_all %>% filter(Subject_ID != "CI_9") %>% droplevels(), "Without CI_9")
+
+# Without CI_9 AND only children who have both eyes-closed and eyes-open data
+both <- dat_all %>% distinct(Subject_ID, Condition) %>% count(Subject_ID) %>%
+  filter(n == 2) %>% pull(Subject_ID)
+run_set(dat_all %>% filter(Subject_ID != "CI_9", Subject_ID %in% both) %>% droplevels(),
+        "Without CI_9 both conditions")
 
 sink()
 cat("\n[DONE] Results saved in:", OUT_DIR, "\n")
