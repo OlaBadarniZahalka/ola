@@ -51,8 +51,15 @@ FOLDERS = {
     ("NH", "open"):   "eeg_open_eye",
 }
 
-# Which file to take inside each subject folder (the ICA-corrected one)
-FILE_PATTERN = "*_ICA_Corr.set"
+# Which file to take inside each subject folder.
+# Each subject folder (e.g. eeg_close_CI\1\) holds every processing step:
+#   1_eeg_close_CI.set                              raw
+#   1_eeg_close_CI_ucbip_hlpfilt0130.set            filtered 0.1-30 Hz
+#   1_eeg_close_CI_ucbip_hlpfilt0130_CH28...set     channel / re-reference steps
+#   1_eeg_close_CI_ucbip_hlpfilt0130_ICA_Corr.set   filtered + ICA-cleaned  <- FINAL
+# We use the final one: filtered AND ICA-corrected.
+# (To use the filtered file without ICA instead, set: "*_ucbip_hlpfilt0130.set")
+FILE_PATTERN = "*_ucbip_hlpfilt0130_ICA_Corr.set"
 
 OUTPUT_FILE = "ALL_PATIENTS_APERIODIC_DATA_PAPER_ALIGNED.csv"
 SUBJECT_MEAN_FILE = "ALL_PATIENTS_APERIODIC_SUBJECT_MEAN.csv"
@@ -105,13 +112,25 @@ def subject_id_from_path(path):
 
 
 def find_files(folder):
-    files = glob.glob(os.path.join(folder, "**", FILE_PATTERN), recursive=True)
-
-    def sort_key(p):
-        sid = subject_id_from_path(p)
-        return (0, int(sid)) if sid.isdigit() else (1, sid)
-
-    return sorted(files, key=sort_key)
+    r"""One file per subject: look only directly inside <folder>\<id>\ (not in
+    sub-folders such as 'graph'). If several files match, take the newest."""
+    files = []
+    if not os.path.isdir(folder):
+        return files
+    subs = [d for d in os.listdir(folder) if os.path.isdir(os.path.join(folder, d))]
+    subs.sort(key=lambda d: (0, int(d)) if d.isdigit() else (1, d))
+    for d in subs:
+        hits = glob.glob(os.path.join(folder, d, FILE_PATTERN))
+        if not hits:
+            if d.isdigit():
+                print(f"  [SKIP] subject {d}: no file matching {FILE_PATTERN}")
+            continue
+        if len(hits) > 1:
+            hits.sort(key=os.path.getmtime)
+            print(f"  [WARN] subject {d}: {len(hits)} matches, using newest "
+                  f"{os.path.basename(hits[-1])}")
+        files.append(hits[-1])
+    return files
 
 
 def load_eeg(path):
@@ -251,8 +270,9 @@ def main(base_dir):
     all_rows = []
     for (group, cond), sub in FOLDERS.items():
         folder = os.path.join(base_dir, sub)
+        print(f"\n===== {group} / eyes {cond}: {folder} =====")
         files = find_files(folder)
-        print(f"\n===== {group} / eyes {cond}: {len(files)} files in {folder} =====")
+        print(f"  {len(files)} subject files found")
         if not files:
             print("  [WARN] no files found - check the folder name / FILE_PATTERN")
         for n, path in enumerate(files, 1):
