@@ -27,8 +27,14 @@ BASE_DIR <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis"      # forward slashes in R
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) >= 1) BASE_DIR <- args[1]                # optional override
 
+# Children to exclude completely, e.g. c("CI_9") or c("CI_9", "NH_15").
+# Leave empty  c()  for the main analysis on all children.
+EXCLUDE_SUBJECTS <- c()
+
 IN_FILE <- file.path(BASE_DIR, "ALL_PATIENTS_APERIODIC_DATA_PAPER_ALIGNED.csv")
 OUT_DIR <- file.path(BASE_DIR, "LMM_results")
+if (length(EXCLUDE_SUBJECTS) > 0)          # separate folder, main results stay untouched
+  OUT_DIR <- paste0(OUT_DIR, "_without_", paste(EXCLUDE_SUBJECTS, collapse = "_"))
 dir.create(OUT_DIR, showWarnings = FALSE)
 
 # ---- 2. HEARING-RELATED ROIs -------------------------------------------------
@@ -52,6 +58,11 @@ d <- read_csv(IN_FILE, show_col_types = FALSE) %>%
     Subject_ID = factor(paste(Group, Subject, sep = "_")),
     Channel_up = toupper(Channel)
   )
+
+if (length(EXCLUDE_SUBJECTS) > 0) {
+  cat("Excluding children:", paste(EXCLUDE_SUBJECTS, collapse = ", "), "\n")
+  d <- d %>% filter(!(as.character(Subject_ID) %in% EXCLUDE_SUBJECTS)) %>% droplevels()
+}
 
 cat(sprintf("Loaded %d channel fits; %d passed QC (%.1f%%)\n",
             nrow(d), sum(d$QC_ok), 100 * mean(d$QC_ok)))
@@ -93,7 +104,8 @@ emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
 report_file <- file.path(OUT_DIR, "LMM_report.txt")
 sink(report_file, split = TRUE)
 cat("APERIODIC LMM REPORT  -", format(Sys.time()), "\n")
-cat("Input:", IN_FILE, "\n\nChildren per group x condition:\n")
+cat("Input:", IN_FILE, "\n")
+cat("Excluded children:", if (length(EXCLUDE_SUBJECTS)) paste(EXCLUDE_SUBJECTS, collapse = ", ") else "none", "\n\nChildren per group x condition:\n")
 print(as.data.frame(n_tab))
 
 run_lmm <- function(dv) {
