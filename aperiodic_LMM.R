@@ -31,10 +31,14 @@ if (length(args) >= 1) BASE_DIR <- args[1]                # optional override
 # Leave empty  c()  for the main analysis on all children.
 EXCLUDE_SUBJECTS <- c()
 
+# TRUE = keep only children who have BOTH eyes-closed and eyes-open data
+COMPLETE_CASES_ONLY <- FALSE
+
 IN_FILE <- file.path(BASE_DIR, "ALL_PATIENTS_APERIODIC_DATA_PAPER_ALIGNED.csv")
 OUT_DIR <- file.path(BASE_DIR, "LMM_results")
 if (length(EXCLUDE_SUBJECTS) > 0)          # separate folder, main results stay untouched
   OUT_DIR <- paste0(OUT_DIR, "_without_", paste(EXCLUDE_SUBJECTS, collapse = "_"))
+if (COMPLETE_CASES_ONLY) OUT_DIR <- paste0(OUT_DIR, "_bothConditions")
 dir.create(OUT_DIR, showWarnings = FALSE)
 
 # ---- 2. HEARING-RELATED ROIs -------------------------------------------------
@@ -62,6 +66,15 @@ d <- read_csv(IN_FILE, show_col_types = FALSE) %>%
 if (length(EXCLUDE_SUBJECTS) > 0) {
   cat("Excluding children:", paste(EXCLUDE_SUBJECTS, collapse = ", "), "\n")
   d <- d %>% filter(!(as.character(Subject_ID) %in% EXCLUDE_SUBJECTS)) %>% droplevels()
+}
+
+if (COMPLETE_CASES_ONLY) {
+  both <- d %>% distinct(Subject_ID, Condition) %>% count(Subject_ID) %>%
+    filter(n == 2) %>% pull(Subject_ID)
+  dropped <- setdiff(levels(droplevels(d$Subject_ID)), as.character(both))
+  cat("Complete cases only - dropped (only one condition):",
+      if (length(dropped)) paste(dropped, collapse = ", ") else "none", "\n")
+  d <- d %>% filter(Subject_ID %in% both) %>% droplevels()
 }
 
 cat(sprintf("Loaded %d channel fits; %d passed QC (%.1f%%)\n",
@@ -105,7 +118,8 @@ report_file <- file.path(OUT_DIR, "LMM_report.txt")
 sink(report_file, split = TRUE)
 cat("APERIODIC LMM REPORT  -", format(Sys.time()), "\n")
 cat("Input:", IN_FILE, "\n")
-cat("Excluded children:", if (length(EXCLUDE_SUBJECTS)) paste(EXCLUDE_SUBJECTS, collapse = ", ") else "none", "\n\nChildren per group x condition:\n")
+cat("Excluded children:", if (length(EXCLUDE_SUBJECTS)) paste(EXCLUDE_SUBJECTS, collapse = ", ") else "none", "\n")
+cat("Complete cases only (both conditions):", COMPLETE_CASES_ONLY, "\n\nChildren per group x condition:\n")
 print(as.data.frame(n_tab))
 
 run_lmm <- function(dv) {

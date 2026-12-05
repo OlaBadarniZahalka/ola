@@ -32,10 +32,14 @@ if (length(args) >= 1) BASE_DIR <- args[1]
 # Children to exclude completely (same as in aperiodic_LMM.R), e.g. c("CI_9")
 EXCLUDE_SUBJECTS <- c()
 
+# TRUE = keep only children who have BOTH eyes-closed and eyes-open data
+COMPLETE_CASES_ONLY <- FALSE
+
 IN_FILE <- file.path(BASE_DIR, "LMM_results", "ROI_means_per_subject.csv")
 OUT_DIR <- file.path(BASE_DIR, "LMM_results", "outliers")
 if (length(EXCLUDE_SUBJECTS) > 0)
   OUT_DIR <- paste0(OUT_DIR, "_without_", paste(EXCLUDE_SUBJECTS, collapse = "_"))
+if (COMPLETE_CASES_ONLY) OUT_DIR <- paste0(OUT_DIR, "_bothConditions")
 dir.create(OUT_DIR, showWarnings = FALSE, recursive = TRUE)
 
 # ---- SETTINGS ---------------------------------------------------------------
@@ -53,6 +57,12 @@ d <- read_csv(IN_FILE, show_col_types = FALSE) %>%
   droplevels()
 if (length(EXCLUDE_SUBJECTS) > 0)
   cat("Excluding children:", paste(EXCLUDE_SUBJECTS, collapse = ", "), "\n")
+if (COMPLETE_CASES_ONLY) {
+  both <- d %>% distinct(Subject_ID, Condition) %>% count(Subject_ID) %>%
+    filter(n == 2) %>% pull(Subject_ID)
+  d <- d %>% filter(Subject_ID %in% both) %>% droplevels()
+  cat("Complete cases only: children with both conditions kept\n")
+}
 
 options(contrasts = c("contr.sum", "contr.poly"))
 emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
