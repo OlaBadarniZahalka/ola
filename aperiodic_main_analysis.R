@@ -1,0 +1,169 @@
+# =============================================================================
+#  aperiodic_main_analysis.R   -  preferred models, one self-contained script
+#
+#  Input : APERIODIC_ALL_DATA_ROI.csv      (one row per child x condition x ROI)
+#          APERIODIC_ALL_DATA_CHANNEL.csv  (one row per child x condition x electrode;
+#                                           only for the sensitivity model)
+#  Put both files in DATA_DIR, open this script in RStudio and press "Source".
+#
+#  Sample: without CI_9, only children with both eyes-closed and eyes-open data,
+#          no statistical outlier removal, age (centred) as covariate.
+#
+#  1. GROUP   Exponent ~ Group * Condition * ROI + Age + (1 | child)      [main]
+#             Offset   ~ same                                            [secondary]
+#             FDR (Benjamini-Hochberg) across exponent + offset.
+#  2. SENSITIVITY (electrode level)
+#             Exponent ~ Group * Condition + Age + (1 | child) + (1 | child:condition)
+#                        + (1 | electrode) + (1 | child:electrode)
+#  3. BEHAVIOUR (eyes closed)
+#             Exponent ~ Group * Score_z + ROI + Age + (1 | child)
+#             Score_z = score z-scored within each group.
+#             Speech in noise and working memory; FDR across the 2 outcomes.
+#  4. SSQ-12 total (CI only, eyes closed)
+#             Exponent ~ SSQ_z + ROI + Age + (1 | child)
+# =============================================================================
+
+# ---- SETTINGS ---------------------------------------------------------------
+DATA_DIR        <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis"
+EXCLUDE         <- c("CI_9")
+BOTH_CONDITIONS <- TRUE      # keep only children with both conditions
+RUN_LEAVE_ONE_OUT <- FALSE   # TRUE = robustness check (takes ~1 min)
+
+# ---- PACKAGES ---------------------------------------------------------------
+pkgs <- c("lme4", "lmerTest", "emmeans", "dplyr", "readr")
+new  <- pkgs[!sapply(pkgs, requireNamespace, quietly = TRUE)]
+if (length(new)) install.packages(new)
+suppressPackageStartupMessages({
+  library(lme4); library(lmerTest); library(emmeans); library(dplyr); library(readr)
+})
+options(contrasts = c("contr.sum", "contr.poly"))
+emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
+
+# ---- DATA -------------------------------------------------------------------
+prep <- function(d) {
+  d <- d %>% filter(!Subject_ID %in% EXCLUDE)
+  if (BOTH_CONDITIONS) d <- d %>% filter(Both_conditions)
+  d %>% mutate(Group      = factor(Group, levels = c("NH", "CI")),
+               Condition  = factor(Condition, levels = c("closed", "open")),
+               Subject_ID = factor(Subject_ID),
+               Age_c      = Age_years - mean(Age_years[!duplicated(Subject_ID)], na.rm = TRUE))
+}
+roi <- read_csv(file.path(DATA_DIR, "APERIODIC_ALL_DATA_ROI.csv"), show_col_types = FALSE) %>%
+  prep() %>%
+  mutate(ROI = factor(ROI, levels = c("Frontal", "FrontoCentral", "Temporal",
+                                      "CentroParietal", "Occipital")))
+
+cat("Children: CI =", n_distinct(roi$Subject_ID[roi$Group == "CI"]),
+    " NH =", n_distinct(roi$Subject_ID[roi$Group == "NH"]), "\n")
+cat("Excluded:", paste(EXCLUDE, collapse = ", "),
+    if (BOTH_CONDITIONS) "+ children without both conditions" else "", "\n")
+
+# =============================================================================
+# 1. GROUP MODEL
+# =============================================================================
+m_exp <- lmer(Exponent ~ Group * Condition * ROI + Age_c + (1 | Subject_ID), data = roi)
+m_off <- lmer(Offset   ~ Group * Condition * ROI + Age_c + (1 | Subject_ID), data = roi)
+
+cat("\n================ 1. EXPONENT (main) ================\n")
+print(anova(m_exp, type = 3, ddf = "Satterthwaite"))
+cat("\nCI - NH, averaged over condition and ROI:\n")
+print(summary(pairs(emmeans(m_exp, ~ Group), reverse = TRUE), infer = TRUE))
+cat("\nCI - NH per condition (Holm):\n")
+print(summary(pairs(emmeans(m_exp, ~ Group | Condition), reverse = TRUE),
+              by = NULL, adjust = "holm", infer = TRUE))
+cat("\nCI - NH per ROI (Holm):\n")
+print(summary(pairs(emmeans(m_exp, ~ Group | ROI), reverse = TRUE),
+              by = NULL, adjust = "holm"))
+cat("\nOpen - closed per group (Holm):\n")
+print(summary(pairs(emmeans(m_exp, ~ Condition | Group), reverse = TRUE),
+              by = NULL, adjust = "holm"))
+
+cat("\n================ 1b. OFFSET (secondary) ================\n")
+print(anova(m_off, type = 3, ddf = "Satterthwaite"))
+print(summary(pairs(emmeans(m_off, ~ Group), reverse = TRUE), infer = TRUE))
+
+p_group <- c(Exponent = anova(m_exp, type = 3)["Group", "Pr(>F)"],
+             Offset   = anova(m_off, type = 3)["Group", "Pr(>F)"])
+cat("\nGroup effect, FDR across exponent + offset:\n")
+print(data.frame(p = signif(p_group, 3), p_FDR = signif(p.adjust(p_group, "BH"), 3)))
+
+# model checks
+par(mfrow = c(1, 2))
+plot(fitted(m_exp), resid(m_exp), main = "Residuals vs fitted", xlab = "Fitted", ylab = "Residual")
+abline(h = 0, lty = 2)
+qqnorm(resid(m_exp)); qqline(resid(m_exp))
+par(mfrow = c(1, 1))
+
+# =============================================================================
+# 2. SENSITIVITY: electrode as random effect (18 ROI electrodes)
+# =============================================================================
+ch_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL.csv")
+if (file.exists(ch_file)) {
+  ch <- read_csv(ch_file, show_col_types = FALSE) %>% filter(!is.na(ROI)) %>% prep() %>%
+    mutate(Channel = factor(Channel))
+  m_el <- lmer(Exponent ~ Group * Condition + Age_c + (1 | Subject_ID) +
+                 (1 | Subject_ID:Condition) + (1 | Channel) + (1 | Subject_ID:Channel), data = ch)
+  cat("\n================ 2. SENSITIVITY: electrode random ================\n")
+  print(anova(m_el, type = 3, ddf = "Satterthwaite"))
+  print(summary(pairs(emmeans(m_el, ~ Group), reverse = TRUE), infer = TRUE))
+}
+
+# =============================================================================
+# 3. BEHAVIOUR: speech in noise and working memory (eyes closed)
+# =============================================================================
+closed <- roi %>% filter(Condition == "closed")
+beh_model <- function(score) {
+  d <- closed %>% filter(!is.na(.data[[score]])) %>% group_by(Group) %>%
+    mutate(Score_z = (.data[[score]] - mean(.data[[score]][!duplicated(Subject_ID)])) /
+                      sd(.data[[score]][!duplicated(Subject_ID)])) %>% ungroup()
+  lmer(Exponent ~ Group * Score_z + ROI + Age_c + (1 | Subject_ID), data = d)
+}
+p_int <- c(); p_ci <- c()
+for (score in c("SpeechInNoise_MELE", "DigitSpan")) {
+  m <- beh_model(score)
+  cat("\n================ 3.", score, "(eyes closed) ================\n")
+  a <- anova(m, type = 3, ddf = "Satterthwaite"); print(a)
+  s <- summary(emtrends(m, ~ Group, var = "Score_z"), infer = TRUE)
+  cat("\nSlope = change in exponent per 1 SD higher score:\n"); print(s)
+  p_int[score] <- a["Group:Score_z", "Pr(>F)"]
+  p_ci[score]  <- s$p.value[s$Group == "CI"]
+}
+cat("\nFDR across the 2 outcomes:\n")
+print(data.frame(Interaction_p = signif(p_int, 3), Interaction_FDR = signif(p.adjust(p_int, "BH"), 3),
+                 CI_slope_p = signif(p_ci, 3), CI_slope_FDR = signif(p.adjust(p_ci, "BH"), 3)))
+
+# =============================================================================
+# 4. SSQ-12 total (CI only, eyes closed)
+# =============================================================================
+ssq <- closed %>% filter(Group == "CI", !is.na(SSQ_total))
+ssq_child <- ssq %>% group_by(Subject_ID) %>%
+  summarise(Exponent = mean(Exponent), SSQ_total = first(SSQ_total), Age = first(Age_years))
+ssq <- ssq %>% mutate(SSQ_z = (SSQ_total - mean(ssq_child$SSQ_total)) / sd(ssq_child$SSQ_total))
+m_ssq <- lmer(Exponent ~ SSQ_z + ROI + Age_c + (1 | Subject_ID), data = ssq)
+cat("\n================ 4. SSQ-12 total (CI, eyes closed) ================\n")
+cat("n =", nrow(ssq_child), "\n")
+print(summary(m_ssq)$coefficients["SSQ_z", , drop = FALSE])
+print(cor.test(ssq_child$Exponent, ssq_child$SSQ_total))
+
+# =============================================================================
+# 5. OPTIONAL: leave-one-child-out
+# =============================================================================
+if (RUN_LEAVE_ONE_OUT) {
+  ids <- levels(roi$Subject_ID)
+  loo <- t(sapply(ids, function(i) {
+    d <- droplevels(roi %>% filter(Subject_ID != i))
+    pg <- anova(lmer(Exponent ~ Group * Condition * ROI + Age_c + (1 | Subject_ID), data = d),
+                type = 3)["Group", "Pr(>F)"]
+    dc <- d %>% filter(Condition == "closed") %>% group_by(Group) %>%
+      mutate(Score_z = (SpeechInNoise_MELE - mean(SpeechInNoise_MELE)) / sd(SpeechInNoise_MELE)) %>% ungroup()
+    s <- summary(emtrends(lmer(Exponent ~ Group * Score_z + ROI + Age_c + (1 | Subject_ID), data = dc),
+                          ~ Group, var = "Score_z"), infer = TRUE)
+    c(p_group = pg, p_speech_CI = s$p.value[s$Group == "CI"])
+  }))
+  cat("\n================ 5. LEAVE-ONE-OUT ================\n")
+  cat(sprintf("Group p: %.3f - %.3f (significant in %d/%d)\n", min(loo[, 1]), max(loo[, 1]),
+              sum(loo[, 1] < .05), nrow(loo)))
+  cat(sprintf("Speech-in-noise CI slope p: %.3f - %.3f (significant in %d/%d)\n",
+              min(loo[, 2]), max(loo[, 2]), sum(loo[, 2] < .05), nrow(loo)))
+}
+cat("\n[DONE]\n")
