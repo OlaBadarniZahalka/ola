@@ -7,9 +7,8 @@
 #      (EEG values only, within Group x Condition x ROI; sensitivity analyses)
 #    * age (centred) as covariate
 #
-#  Inputs (in BASE_DIR):
-#    LMM_results/ROI_means_per_subject.csv, ages_per_subject.csv,
-#    out_come_mesures_apperiodec.xlsx
+#  Input (in BASE_DIR): APERIODIC_ALL_DATA_ROI.csv  (merged EEG + age + behaviour)
+#  Run in RStudio: set BASE_DIR below, then "Source" (Ctrl+Shift+S).
 #  Output: BASE_DIR/final_results_<rule>/  (summary.txt + Fig1..Fig4 .png)
 # =============================================================================
 
@@ -36,27 +35,12 @@ options(contrasts = c("contr.sum", "contr.poly"))
 emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
 
 # ---- DATA -------------------------------------------------------------------
-roi <- read_csv(file.path(BASE_DIR, "LMM_results", "ROI_means_per_subject.csv"), show_col_types = FALSE) %>%
-  filter(!Subject_ID %in% EXCLUDE)
-both <- roi %>% distinct(Subject_ID, Condition) %>% count(Subject_ID) %>% filter(n == 2) %>% pull(Subject_ID)
-roi <- roi %>% filter(Subject_ID %in% both)
-
-ages <- read_csv(file.path(BASE_DIR, "ages_per_subject.csv"), show_col_types = FALSE) %>%
-  select(Subject_ID, Age_years)
-
-beh <- read_excel(file.path(BASE_DIR, "out_come_mesures_apperiodec.xlsx"))
-names(beh) <- trimws(names(beh))
-grp_col <- names(beh)[3]
-ssq <- paste0("SSQ", 1:12)
-beh <- beh %>%
-  mutate(Subject_ID = paste(trimws(.data[[grp_col]]), num, sep = "_"),
-         across(all_of(ssq), as.numeric)) %>%
-  mutate(SpeechInNoise = as.numeric(`MELE SNR -5`),
-         WorkingMemory = as.numeric(`Digit span`))
-beh$SSQ_total <- rowSums(beh[ssq])                       # NA unless all 12 items
-beh <- beh %>% select(Subject_ID, SpeechInNoise, WorkingMemory, SSQ_total)
-
-d0 <- roi %>% left_join(ages, by = "Subject_ID") %>% left_join(beh, by = "Subject_ID") %>%
+DATA_FILE <- file.path(BASE_DIR, "APERIODIC_ALL_DATA_ROI.csv")    # merged file: EEG + age + behaviour
+if (!file.exists(DATA_FILE))
+  stop("File not found: ", DATA_FILE, "\n  -> save APERIODIC_ALL_DATA_ROI.csv in BASE_DIR or change BASE_DIR")
+d0 <- read_csv(DATA_FILE, show_col_types = FALSE) %>%
+  filter(!Subject_ID %in% EXCLUDE, Both_conditions) %>%
+  rename(SpeechInNoise = SpeechInNoise_MELE, WorkingMemory = DigitSpan) %>%
   mutate(Group = factor(Group, levels = c("NH", "CI")),
          Condition = factor(Condition, levels = c("closed", "open")),
          ROI = factor(ROI, levels = ROI_ORDER),
