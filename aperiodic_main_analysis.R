@@ -44,8 +44,13 @@ emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
 
 # ---- DATA -------------------------------------------------------------------
 roi_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_ROI.csv")
-if (!file.exists(roi_file))
-  stop("File not found: ", roi_file, "\n  -> save APERIODIC_ALL_DATA_ROI.csv in DATA_DIR or change DATA_DIR")
+if (!file.exists(roi_file)) {
+  message("APERIODIC_ALL_DATA_ROI.csv not found in ", DATA_DIR,
+          "\n-> a window opens: select APERIODIC_ALL_DATA_ROI.csv (e.g. in Downloads)")
+  roi_file <- file.choose()
+  DATA_DIR <- dirname(roi_file)            # the channel file is looked for in the same folder
+  message("Using folder: ", DATA_DIR)
+}
 prep <- function(d) {
   d <- d %>% filter(!Subject_ID %in% EXCLUDE)
   if (BOTH_CONDITIONS) d <- d %>% filter(Both_conditions)
@@ -54,7 +59,7 @@ prep <- function(d) {
                Subject_ID = factor(Subject_ID),
                Age_c      = Age_years - mean(Age_years[!duplicated(Subject_ID)], na.rm = TRUE))
 }
-roi <- read_csv(file.path(DATA_DIR, "APERIODIC_ALL_DATA_ROI.csv"), show_col_types = FALSE) %>%
+roi <- read_csv(roi_file, show_col_types = FALSE) %>%
   prep() %>%
   mutate(ROI = factor(ROI, levels = c("Frontal", "FrontoCentral", "Temporal",
                                       "CentroParietal", "Occipital")))

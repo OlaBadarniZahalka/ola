@@ -36,8 +36,11 @@ emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
 
 # ---- DATA -------------------------------------------------------------------
 DATA_FILE <- file.path(BASE_DIR, "APERIODIC_ALL_DATA_ROI.csv")    # merged file: EEG + age + behaviour
-if (!file.exists(DATA_FILE))
-  stop("File not found: ", DATA_FILE, "\n  -> save APERIODIC_ALL_DATA_ROI.csv in BASE_DIR or change BASE_DIR")
+if (!file.exists(DATA_FILE)) {
+  message("APERIODIC_ALL_DATA_ROI.csv not found in ", BASE_DIR,
+          "\n-> a window opens: select APERIODIC_ALL_DATA_ROI.csv (e.g. in Downloads)")
+  DATA_FILE <- file.choose()
+}
 d0 <- read_csv(DATA_FILE, show_col_types = FALSE) %>%
   filter(!Subject_ID %in% EXCLUDE, Both_conditions) %>%
   rename(SpeechInNoise = SpeechInNoise_MELE, WorkingMemory = DigitSpan) %>%
