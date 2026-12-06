@@ -177,7 +177,8 @@ print(cor.test(ssq_child$Exponent, ssq_child$SSQ_total))
 # 6. PERIODIC: alpha and beta peaks (FOOOF peak above the 1/f, ROI mean)
 #    Power = height above the aperiodic fit (log10 units). A ROI value is
 #    missing when no electrode in it had a peak in the band
-#    (alpha 8-13 Hz; beta 13-25 Hz = low beta, because data are low-passed at 30 Hz).
+#    (alpha 8-13 Hz; beta 13-20 Hz = low beta, as in recent paediatric FOOOF studies;
+#     data are low-passed at 30 Hz). Re-run extract_aperiodic_EEG.py to get 13-20 Hz peaks.
 # =============================================================================
 if (all(c("Alpha_PW", "Alpha_CF", "Alpha_BW", "Beta_PW", "Beta_CF", "Beta_BW") %in% names(roi))) {
   cat("\n================ 6. PERIODIC: alpha and beta ================\n")

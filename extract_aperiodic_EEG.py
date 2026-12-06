@@ -101,7 +101,7 @@ FOOOF_SETTINGS = dict(
     verbose=False,
 )
 
-BANDS = {"Theta": (4, 8), "Alpha": (8, 13), "Beta": (13, 25)}
+BANDS = {"Theta": (4, 8), "Alpha": (8, 13), "Beta": (13, 20)}   # low beta, as in recent paediatric FOOOF studies
 
 # QC thresholds (rows failing these get QC_ok = False)
 MIN_R2 = 0.80
