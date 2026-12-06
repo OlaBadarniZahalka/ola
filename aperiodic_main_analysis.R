@@ -4,7 +4,10 @@
 #  Input : APERIODIC_ALL_DATA_ROI.csv      (one row per child x condition x ROI)
 #          APERIODIC_ALL_DATA_CHANNEL.csv  (one row per child x condition x electrode;
 #                                           only for the sensitivity model)
-#  Put both files in DATA_DIR, open this script in RStudio and press "Source".
+#  Put both files in DATA_DIR, open this script in RStudio and press "Source"
+#  (Ctrl+Shift+S). Always run from the top: later sections use the data
+#  loaded at the start. If you run one section alone, run "SETTINGS",
+#  "PACKAGES" and "DATA" first.
 #
 #  Sample: without CI_9, only children with both eyes-closed and eyes-open data,
 #          no statistical outlier removal, age (centred) as covariate.
@@ -40,6 +43,9 @@ options(contrasts = c("contr.sum", "contr.poly"))
 emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
 
 # ---- DATA -------------------------------------------------------------------
+roi_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_ROI.csv")
+if (!file.exists(roi_file))
+  stop("File not found: ", roi_file, "\n  -> save APERIODIC_ALL_DATA_ROI.csv in DATA_DIR or change DATA_DIR")
 prep <- function(d) {
   d <- d %>% filter(!Subject_ID %in% EXCLUDE)
   if (BOTH_CONDITIONS) d <- d %>% filter(Both_conditions)
@@ -135,6 +141,7 @@ print(data.frame(Interaction_p = signif(p_int, 3), Interaction_FDR = signif(p.ad
 # =============================================================================
 # 4. SSQ-12 total (CI only, eyes closed)
 # =============================================================================
+closed <- roi %>% filter(Condition == "closed")      # (also made here, so section 4 runs alone)
 ssq <- closed %>% filter(Group == "CI", !is.na(SSQ_total))
 ssq_child <- ssq %>% group_by(Subject_ID) %>%
   summarise(Exponent = mean(Exponent), SSQ_total = first(SSQ_total), Age = first(Age_years))
