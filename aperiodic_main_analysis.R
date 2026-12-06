@@ -26,7 +26,7 @@
 #             Exponent ~ SSQ_z + ROI + Age + (1 | child)
 #  6. PERIODIC (alpha, beta peaks from FOOOF, i.e. above the 1/f)
 #             Peak ~ Group * Condition * ROI + Age + (1 | child)
-#             for alpha power, alpha frequency, beta power; FDR across the 3.
+#             alpha and beta: power, centre frequency, bandwidth; FDR across the 6.
 #             + check: exponent group effect with alpha and beta power as covariates
 #
 #  "B"    = unstandardized estimate (in exponent units, as printed by R).
@@ -179,13 +179,14 @@ print(cor.test(ssq_child$Exponent, ssq_child$SSQ_total))
 #    missing when no electrode in it had a peak in the band
 #    (alpha 8-13 Hz; beta 13-25 Hz = low beta, because data are low-passed at 30 Hz).
 # =============================================================================
-if (all(c("Alpha_PW", "Alpha_CF", "Beta_PW") %in% names(roi))) {
+if (all(c("Alpha_PW", "Alpha_CF", "Alpha_BW", "Beta_PW", "Beta_CF", "Beta_BW") %in% names(roi))) {
   cat("\n================ 6. PERIODIC: alpha and beta ================\n")
   cat("% child x condition x ROI with a peak:\n")
   print(roi %>% group_by(Group, Condition) %>%
           summarise(alpha = round(100 * mean(!is.na(Alpha_PW))),
                     beta  = round(100 * mean(!is.na(Beta_PW))), .groups = "drop"))
-  per <- c(Alpha_power = "Alpha_PW", Alpha_frequency = "Alpha_CF", Beta_power = "Beta_PW")
+  per <- c(Alpha_power = "Alpha_PW", Alpha_frequency = "Alpha_CF", Alpha_bandwidth = "Alpha_BW",
+           Beta_power  = "Beta_PW",  Beta_frequency  = "Beta_CF",  Beta_bandwidth  = "Beta_BW")
   p_per <- c()
   for (nm in names(per)) {
     v <- per[[nm]]
@@ -200,7 +201,7 @@ if (all(c("Alpha_PW", "Alpha_CF", "Beta_PW") %in% names(roi))) {
                   by = NULL, adjust = "holm", infer = TRUE))
     p_per[nm] <- a["Group", "Pr(>F)"]
   }
-  cat("\nGroup effect, FDR across the 3 periodic measures:\n")
+  cat("\nGroup effect, FDR across the 6 periodic measures:\n")
   print(data.frame(p = signif(p_per, 3), p_FDR = signif(p.adjust(p_per, "BH"), 3)))
 
   # Does the exponent group effect hold when alpha and beta power are controlled?
