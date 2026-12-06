@@ -15,7 +15,8 @@ QC-passed channels, no statistical outlier removal.
 
 Usage:
   python aperiodic_paper_figures.py --base-dir "C:\Users\A\Dropbox\OlaEEG\eeganalysis"
-Needs ALL_PATIENTS_APERIODIC_DATA_PAPER_ALIGNED.csv and ages_per_subject.csv in base dir.
+Needs ALL_PATIENTS_APERIODIC_DATA_PAPER_ALIGNED.csv and APERIODIC_ALL_DATA_ROI.csv (for age)
+in base dir; ALL_PATIENTS_PSD.csv (from --psd-only) for the classic spectrum figure.
 """
 import argparse
 import os
@@ -49,7 +50,8 @@ def load(base):
     d = d[~d["Subject_ID"].isin(EXCLUDE)]
     both = d.groupby("Subject_ID")["Condition"].nunique()
     d = d[d["Subject_ID"].isin(both[both == 2].index)]
-    ages = pd.read_csv(os.path.join(base, "ages_per_subject.csv"))[["Subject_ID", "Age_years"]]
+    ages = pd.read_csv(os.path.join(base, "APERIODIC_ALL_DATA_ROI.csv"))[["Subject_ID", "Age_years"]] \
+        .drop_duplicates("Subject_ID")
     return d.merge(ages, on="Subject_ID", how="left")
 
 
