@@ -24,6 +24,14 @@
 #             Speech in noise and working memory; FDR across the 2 outcomes.
 #  4. SSQ-12 total (CI only, eyes closed)
 #             Exponent ~ SSQ_z + ROI + Age + (1 | child)
+#  6. PERIODIC (alpha, beta peaks from FOOOF, i.e. above the 1/f)
+#             Peak ~ Group * Condition * ROI + Age + (1 | child)
+#             for alpha power, alpha frequency, beta power; FDR across the 3.
+#             + check: exponent group effect with alpha and beta power as covariates
+#
+#  "B"    = unstandardized estimate (in exponent units, as printed by R).
+#  "beta" = standardized B = B / SD of the outcome (and, for behaviour, per 1 SD
+#           of the score), printed after each main result.
 # =============================================================================
 
 # ---- SETTINGS ---------------------------------------------------------------
@@ -77,8 +85,14 @@ m_off <- lmer(Offset   ~ Group * Condition * ROI + Age_c + (1 | Subject_ID), dat
 
 cat("\n================ 1. EXPONENT (main) ================\n")
 print(anova(m_exp, type = 3, ddf = "Satterthwaite"))
-cat("\nCI - NH, averaged over condition and ROI:\n")
-print(summary(pairs(emmeans(m_exp, ~ Group), reverse = TRUE), infer = TRUE))
+cat("\nCI - NH, averaged over condition and ROI (estimate = B):\n")
+g_exp <- summary(pairs(emmeans(m_exp, ~ Group), reverse = TRUE), infer = TRUE)
+print(g_exp)
+SD_EXP <- sd(roi$Exponent)
+cat(sprintf("Standardized beta = B / SD(exponent) = %.3f / %.3f = %.2f\n",
+            g_exp$estimate, SD_EXP, g_exp$estimate / SD_EXP))
+cat(sprintf("Age: B = %.3f per year, standardized beta = %.2f\n",
+            fixef(m_exp)["Age_c"], fixef(m_exp)["Age_c"] * sd(roi$Age_years) / SD_EXP))
 cat("\nCI - NH per condition (Holm):\n")
 print(summary(pairs(emmeans(m_exp, ~ Group | Condition), reverse = TRUE),
               by = NULL, adjust = "holm", infer = TRUE))
@@ -135,7 +149,9 @@ for (score in c("SpeechInNoise_MELE", "DigitSpan")) {
   cat("\n================ 3.", score, "(eyes closed) ================\n")
   a <- anova(m, type = 3, ddf = "Satterthwaite"); print(a)
   s <- summary(emtrends(m, ~ Group, var = "Score_z"), infer = TRUE)
-  cat("\nSlope = change in exponent per 1 SD higher score:\n"); print(s)
+  cat("\nSlope (B) = change in exponent per 1 SD higher score:\n"); print(s)
+  cat("Standardized beta (slope / SD of exponent, eyes closed):",
+      paste(s$Group, round(s$Score_z.trend / sd(closed$Exponent), 2), collapse = "  "), "\n")
   p_int[score] <- a["Group:Score_z", "Pr(>F)"]
   p_ci[score]  <- s$p.value[s$Group == "CI"]
 }
@@ -156,6 +172,49 @@ cat("\n================ 4. SSQ-12 total (CI, eyes closed) ================\n")
 cat("n =", nrow(ssq_child), "\n")
 print(summary(m_ssq)$coefficients["SSQ_z", , drop = FALSE])
 print(cor.test(ssq_child$Exponent, ssq_child$SSQ_total))
+
+# =============================================================================
+# 6. PERIODIC: alpha and beta peaks (FOOOF peak above the 1/f, ROI mean)
+#    Power = height above the aperiodic fit (log10 units). A ROI value is
+#    missing when no electrode in it had a peak in the band
+#    (alpha 8-13 Hz; beta 13-25 Hz = low beta, because data are low-passed at 30 Hz).
+# =============================================================================
+if (all(c("Alpha_PW", "Alpha_CF", "Beta_PW") %in% names(roi))) {
+  cat("\n================ 6. PERIODIC: alpha and beta ================\n")
+  cat("% child x condition x ROI with a peak:\n")
+  print(roi %>% group_by(Group, Condition) %>%
+          summarise(alpha = round(100 * mean(!is.na(Alpha_PW))),
+                    beta  = round(100 * mean(!is.na(Beta_PW))), .groups = "drop"))
+  per <- c(Alpha_power = "Alpha_PW", Alpha_frequency = "Alpha_CF", Beta_power = "Beta_PW")
+  p_per <- c()
+  for (nm in names(per)) {
+    v <- per[[nm]]
+    d <- roi %>% filter(!is.na(.data[[v]]))
+    m <- lmer(as.formula(paste(v, "~ Group * Condition * ROI + Age_c + (1 | Subject_ID)")), data = d)
+    a <- anova(m, type = 3, ddf = "Satterthwaite")
+    cat("\n----", nm, "----\n"); print(a)
+    g <- summary(pairs(emmeans(m, ~ Group), reverse = TRUE), infer = TRUE)
+    print(g)
+    cat(sprintf("Standardized beta = %.2f\n", g$estimate / sd(d[[v]])))
+    print(summary(pairs(emmeans(m, ~ Group | Condition), reverse = TRUE),
+                  by = NULL, adjust = "holm", infer = TRUE))
+    p_per[nm] <- a["Group", "Pr(>F)"]
+  }
+  cat("\nGroup effect, FDR across the 3 periodic measures:\n")
+  print(data.frame(p = signif(p_per, 3), p_FDR = signif(p.adjust(p_per, "BH"), 3)))
+
+  # Does the exponent group effect hold when alpha and beta power are controlled?
+  # (rows without an alpha or beta peak are dropped here)
+  d <- roi %>% filter(!is.na(Alpha_PW), !is.na(Beta_PW)) %>%
+    mutate(Alpha_c = Alpha_PW - mean(Alpha_PW), Beta_c = Beta_PW - mean(Beta_PW))
+  m <- lmer(Exponent ~ Group * Condition * ROI + Age_c + Alpha_c + Beta_c + (1 | Subject_ID), data = d)
+  cat("\n---- Exponent with alpha + beta power as covariates (n rows =", nrow(d), ") ----\n")
+  print(anova(m, type = 3, ddf = "Satterthwaite")[c("Group", "Age_c", "Alpha_c", "Beta_c"), ])
+  print(summary(pairs(emmeans(m, ~ Group), reverse = TRUE), infer = TRUE))
+} else {
+  cat("\n[6. PERIODIC skipped: the ROI file has no Alpha_PW / Beta_PW columns -",
+      "use the new APERIODIC_ALL_DATA_ROI.csv]\n")
+}
 
 # =============================================================================
 # 5. OPTIONAL: leave-one-child-out
