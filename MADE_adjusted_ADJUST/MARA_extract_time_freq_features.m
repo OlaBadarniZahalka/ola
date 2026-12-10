@@ -39,7 +39,7 @@ for ic=1:length(icacomps(:,1))
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     % Proc Spectrum for Channel
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-    [pxx,freq,speccomp,contrib,specstd] = spectopo(icacomps(ic,:), fs, fs);
+    [pxx,freq,speccomp,contrib,specstd] = spectopo(icacomps(ic,:), fs, fs, 'plot', 'off');   % 'plot','off' added: same values, no figure
     pxx = 10*log10(pxx * 100/2);
     pxx_matrix(ic,1:51)=pxx(1:51);
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
