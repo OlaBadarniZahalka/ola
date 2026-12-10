@@ -88,6 +88,10 @@ addpath(fullfile(CODE_DIR, 'MADE_adjusted_ADJUST'));
 if ~exist('pop_firws', 'file'),      error('firfilt plugin not found.'); end
 if ~exist('adjusted_ADJUST', 'file'), error('MADE_adjusted_ADJUST folder not found next to this script.'); end
 if ~exist('compute_GD_feat', 'file'), error('ADJUST plugin not found in eeglab/plugins.'); end
+if ~exist('channel_properties', 'file')        % FASTER unzipped but not on the path
+    h = dir(fullfile(fileparts(which('eeglab')), 'plugins', '**', 'channel_properties.m'));
+    if ~isempty(h), addpath(h(1).folder); fprintf('FASTER added: %s\n', h(1).folder); end
+end
 if ~strcmpi(BADCHAN_SOURCE, 'EXCEL') && ~exist('channel_properties', 'file')
     error(['FASTER plugin not found. EEGLAB menu: File > Manage EEGLAB extensions > ' ...
            'search FASTER > Install, then run again.']);
