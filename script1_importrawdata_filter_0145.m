@@ -11,6 +11,8 @@
 %      CI eyes closed  eeg_close_CI\<id>\<id>_eeg_close_CI.set
 %
 %  Steps per subject:
+%  Subjects: NH = 2-32 without 5, 8, 14, 27 (27 subjects), CI = 1-25.
+%
 %      1. load raw .set
 %      2. resample to 500 Hz
 %      3. channel locations (32-channel 10-20 cap)
@@ -28,14 +30,16 @@ BASE_DIR = 'C:\Users\olaba\Dropbox\OlaEEG\eeganalysis';
 
 % folder, raw-file suffix, output tag
 DATASETS = {
-%   folder           raw file  = <id><suffix>    output name part
-    'eeg_open_eye',  '_eeg_open.set',            '_eeg_open';
-    'eeg_open_CI',   '_eeg_open_CI.set',         '_eeg_open_CI';
-    'eeg_close_eye', '_eeg_close.set',           '_eeg_close';
-    'eeg_close_CI',  '_eeg_close_CI.set',        '_eeg_close_CI';
+%   folder           raw file  = <id><suffix>    output name part   group
+    'eeg_open_eye',  '_eeg_open.set',            '_eeg_open',         'NH';
+    'eeg_open_CI',   '_eeg_open_CI.set',         '_eeg_open_CI',      'CI';
+    'eeg_close_eye', '_eeg_close.set',           '_eeg_close',        'NH';
+    'eeg_close_CI',  '_eeg_close_CI.set',        '_eeg_close_CI',     'CI';
 };
 
-SUBJECTS = 1:32;          % subjects without a raw file are skipped
+% Subjects per group (NH 1, 5, 8, 14 and 27 are not included)
+SUBJECTS.NH = [2 3 4 6 7 9 10 11 12 13 15 16 17 18 19 20 21 22 23 24 25 26 28 29 30 31 32];
+SUBJECTS.CI = 1:25;
 
 NEW_SRATE = 500;          % Hz (as before)
 HP_CUTOFF = 0.1;          % Hz (as before)
@@ -61,15 +65,18 @@ for d = 1:size(DATASETS, 1)
     folder   = DATASETS{d, 1};
     raw_suf  = DATASETS{d, 2};
     out_part = DATASETS{d, 3};
+    group    = DATASETS{d, 4};
     fprintf('\n===== %s =====\n', folder);
 
-    for s = SUBJECTS
+    for s = SUBJECTS.(group)
         id       = num2str(s);
         sub_path = fullfile(BASE_DIR, folder, id);
         raw_name = [id raw_suf];
 
         if ~isfile(fullfile(sub_path, raw_name))
-            continue    % no recording for this subject in this dataset
+            fprintf('  [SKIP] not found: %s\n', fullfile(sub_path, raw_name));
+            summary(end+1, :) = {folder, id, 'MISSING', fullfile(sub_path, raw_name)}; %#ok<AGROW>
+            continue
         end
 
         out_name = [id out_part FILT_TAG '.set'];
@@ -112,4 +119,5 @@ fprintf('\n===== SUMMARY =====\n');
 for k = 1:size(summary, 1)
     fprintf('%-14s | SBJ %-3s | %-6s | %s\n', summary{k, :});
 end
-fprintf('\n%d files OK, %d failed.\n', sum(strcmp(summary(:,3),'OK')), sum(strcmp(summary(:,3),'FAILED')));
+fprintf('\n%d files OK, %d failed, %d missing.\n', sum(strcmp(summary(:,3),'OK')), ...
+        sum(strcmp(summary(:,3),'FAILED')), sum(strcmp(summary(:,3),'MISSING')));
