@@ -31,10 +31,10 @@ IN_TAG  = '_ucbip_hlpfilt0145';
 OUT_TAG = '_ucbip_hlpfilt0145_CH26_interp_reref_ASR';
 
 % folder, name part, group, interpolation Excel file
-%   >>> check the 4 Excel names; only the close_CI one is confirmed <<<
+%   (names confirmed from the MatlabCodes folder)
 DATASETS = {
     'eeg_open_eye',  '_eeg_open',     'NH', 'Interpolate_Channels_open_eye_new.xlsx';
-    'eeg_open_CI',   '_eeg_open_CI',  'CI', 'Interpolate_Channels_open_eye_CI_new.xlsx';
+    'eeg_open_CI',   '_eeg_open_CI',  'CI', 'Interpolate_Channels_open_CI_new.xlsx';
     'eeg_close_eye', '_eeg_close',    'NH', 'Interpolate_Channels_close_eye_new.xlsx';
     'eeg_close_CI',  '_eeg_close_CI', 'CI', 'Interpolate_Channels_close_eye_CI_new.xlsx';
 };
