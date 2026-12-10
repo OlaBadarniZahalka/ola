@@ -158,80 +158,105 @@ for d = 1:size(DATASETS, 1)
             EEG.etc.full_chanlocs = EEG.chanlocs;     % for interpolation at the end
             labels = {EEG.chanlocs.labels};
 
-            %% 2. bad channels (MADE step 7: FASTER on a Cz-referenced copy)
-            faster_bad = [];  excel_bad = [];
-            if ~strcmpi(BADCHAN_SOURCE, 'EXCEL')
-                ref_chan = find(strcmpi(labels, 'Cz'));
-                tmp = pop_reref(EEG, ref_chan, 'keepref', 'on');
-                props = channel_properties(tmp, 1:tmp.nbchan, ref_chan);
-                faster_bad = find(min_z(props) == 1)';
-                faster_bad = faster_bad(faster_bad ~= ref_chan);   % as in MADE
-                clear tmp
-            end
-            if ~strcmpi(BADCHAN_SOURCE, 'FASTER')
-                excel_bad = get_bad_channels(bad_tbl, s, labels);
-            end
-            bad1 = unique([faster_bad excel_bad]);
-            r{4} = strjoin(labels(faster_bad), ' ');
-            r{5} = strjoin(labels(excel_bad),  ' ');
-            if numel(bad1) >= EEG.nbchan - 1
-                error('all channels marked bad');
-            end
-            if ~isempty(bad1)
-                EEG = pop_select(EEG, 'nochannel', bad1);
+            %% 2-4. bad channels + ICA; saved per subject, so a rerun skips them
+            ica_file = fullfile(sub_path, [id part '_MADE_ICA.mat']);
+            if isfile(ica_file)
+                S = load(ica_file);
+                faster_bad = S.faster_bad;  excel_bad = S.excel_bad;  bad1 = S.bad1;
+                ica_bad_labels = S.ica_bad_labels;
+                r{4} = strjoin(labels(faster_bad), ' ');
+                r{5} = strjoin(labels(excel_bad),  ' ');
+                r{6} = strjoin(ica_bad_labels, ' ');
+                r{9} = S.ica_seconds;
+                if ~isempty(bad1), EEG = pop_select(EEG, 'nochannel', bad1); end
+                if ~isempty(ica_bad_labels)
+                    EEG = pop_select(EEG, 'nochannel', find(ismember({EEG.chanlocs.labels}, ica_bad_labels)));
+                end
+                EEG.icawinv = S.icawinv;  EEG.icasphere = S.icasphere;
+                EEG.icaweights = S.icaweights;  EEG.icachansind = S.icachansind;
+                EEG.icaact = [];
                 EEG = eeg_checkset(EEG);
-            end
+                fprintf('ICA loaded from %s\n', ica_file);
+            else
+                %% 2. bad channels (MADE step 7: FASTER on a Cz-referenced copy)
+                faster_bad = [];  excel_bad = [];
+                if ~strcmpi(BADCHAN_SOURCE, 'EXCEL')
+                    ref_chan = find(strcmpi(labels, 'Cz'));
+                    tmp = pop_reref(EEG, ref_chan, 'keepref', 'on');
+                    props = channel_properties(tmp, 1:tmp.nbchan, ref_chan);
+                    faster_bad = find(min_z(props) == 1)';
+                    faster_bad = faster_bad(faster_bad ~= ref_chan);   % as in MADE
+                    clear tmp
+                end
+                if ~strcmpi(BADCHAN_SOURCE, 'FASTER')
+                    excel_bad = get_bad_channels(bad_tbl, s, labels);
+                end
+                bad1 = unique([faster_bad excel_bad]);
+                r{4} = strjoin(labels(faster_bad), ' ');
+                r{5} = strjoin(labels(excel_bad),  ' ');
+                if numel(bad1) >= EEG.nbchan - 1
+                    error('all channels marked bad');
+                end
+                if ~isempty(bad1)
+                    EEG = pop_select(EEG, 'nochannel', bad1);
+                    EEG = eeg_checkset(EEG);
+                end
 
-            %% 3. ICA on a copy (MADE step 8-9)
-            C = EEG;
-            fl_order = 3.3 / (ICA_HP / C.srate);
-            fl_order = floor(fl_order) + mod(floor(fl_order), 2);   % even
-            C = pop_firws(C, 'fcutoff', ICA_HP/2, 'ftype', 'highpass', 'wtype', 'hamming', ...
-                          'forder', fl_order, 'minphase', 0);
-            C = eeg_regepochs(C, 'recurrence', ICA_EPOCH, 'limits', [0 ICA_EPOCH], ...
-                              'rmbase', NaN, 'eventtype', '999');
-            C = eeg_checkset(C);
+                %% 3. ICA on a copy (MADE step 8-9)
+                C = EEG;
+                fl_order = 3.3 / (ICA_HP / C.srate);
+                fl_order = floor(fl_order) + mod(floor(fl_order), 2);   % even
+                C = pop_firws(C, 'fcutoff', ICA_HP/2, 'ftype', 'highpass', 'wtype', 'hamming', ...
+                              'forder', fl_order, 'minphase', 0);
+                C = eeg_regepochs(C, 'recurrence', ICA_EPOCH, 'limits', [0 ICA_EPOCH], ...
+                                  'rmbase', NaN, 'eventtype', '999');
+                C = eeg_checkset(C);
 
-            % channels with > 20% artifacted 1-s epochs
-            n_ep = C.trials;  ica_bad = [];
-            for ch = 1:C.nbchan
-                C = pop_eegthresh(C, 1, ch, ICA_VOLT(1), ICA_VOLT(2), C.xmin, C.xmax, 0, 0);
-                C = pop_rejspec(C, 1, 'elecrange', ch, 'method', 'fft', 'threshold', ICA_EMG_DB, ...
+                % channels with > 20% artifacted 1-s epochs
+                n_ep = C.trials;  ica_bad = [];
+                for ch = 1:C.nbchan
+                    C = pop_eegthresh(C, 1, ch, ICA_VOLT(1), ICA_VOLT(2), C.xmin, C.xmax, 0, 0);
+                    C = pop_rejspec(C, 1, 'elecrange', ch, 'method', 'fft', 'threshold', ICA_EMG_DB, ...
+                                    'freqlimits', ICA_EMG_FREQ, 'eegplotplotallrej', 0, 'eegplotreject', 0);
+                    C = eeg_rejsuperpose(C, 1, 1, 1, 1, 1, 1, 1, 1);
+                    if sum(C.reject.rejglobal) > n_ep * ICA_CHAN_PCT/100
+                        ica_bad(end+1) = ch; %#ok<AGROW>
+                    end
+                end
+                ica_bad_labels = {EEG.chanlocs(ica_bad).labels};
+                r{6} = strjoin(ica_bad_labels, ' ');
+                if numel(ica_bad) >= C.nbchan - 1
+                    error('all channels bad in ICA preparation');
+                end
+                if ~isempty(ica_bad)
+                    C   = pop_select(C,   'nochannel', ica_bad);
+                    EEG = pop_select(EEG, 'nochannel', ica_bad);
+                    EEG = eeg_checkset(EEG);
+                end
+
+                % epochs > +-1000 uV or EMG in any channel
+                C = pop_eegthresh(C, 1, 1:C.nbchan, ICA_VOLT(1), ICA_VOLT(2), C.xmin, C.xmax, 0, 0);
+                C = pop_rejspec(C, 1, 'elecrange', 1:C.nbchan, 'method', 'fft', 'threshold', ICA_EMG_DB, ...
                                 'freqlimits', ICA_EMG_FREQ, 'eegplotplotallrej', 0, 'eegplotreject', 0);
                 C = eeg_rejsuperpose(C, 1, 1, 1, 1, 1, 1, 1, 1);
-                if sum(C.reject.rejglobal) > n_ep * ICA_CHAN_PCT/100
-                    ica_bad(end+1) = ch; %#ok<AGROW>
-                end
-            end
-            ica_bad_labels = {EEG.chanlocs(ica_bad).labels};
-            r{6} = strjoin(ica_bad_labels, ' ');
-            if numel(ica_bad) >= C.nbchan - 1
-                error('all channels bad in ICA preparation');
-            end
-            if ~isempty(ica_bad)
-                C   = pop_select(C,   'nochannel', ica_bad);
-                EEG = pop_select(EEG, 'nochannel', ica_bad);
+                C = pop_rejepoch(C, C.reject.rejglobal, 0);
+                r{9} = C.trials * ICA_EPOCH;
+
+                C = pop_runica(C, 'icatype', 'runica', 'extended', 1, 'stop', 1E-7, 'interrupt', 'off');
+
+                %% 4. copy weights to the 0.1-45 Hz data
+                EEG.icawinv     = C.icawinv;
+                EEG.icasphere   = C.icasphere;
+                EEG.icaweights  = C.icaweights;
+                EEG.icachansind = C.icachansind;
+                EEG.icaact      = [];
                 EEG = eeg_checkset(EEG);
+                clear C
+                ica_seconds = r{9};
+                save(ica_file, 'faster_bad', 'excel_bad', 'bad1', 'ica_bad_labels', 'ica_seconds');
+                icawinv = EEG.icawinv; icasphere = EEG.icasphere; icaweights = EEG.icaweights; icachansind = EEG.icachansind; %#ok<NASGU>
+                save(ica_file, 'icawinv', 'icasphere', 'icaweights', 'icachansind', '-append');
             end
-
-            % epochs > +-1000 uV or EMG in any channel
-            C = pop_eegthresh(C, 1, 1:C.nbchan, ICA_VOLT(1), ICA_VOLT(2), C.xmin, C.xmax, 0, 0);
-            C = pop_rejspec(C, 1, 'elecrange', 1:C.nbchan, 'method', 'fft', 'threshold', ICA_EMG_DB, ...
-                            'freqlimits', ICA_EMG_FREQ, 'eegplotplotallrej', 0, 'eegplotreject', 0);
-            C = eeg_rejsuperpose(C, 1, 1, 1, 1, 1, 1, 1, 1);
-            C = pop_rejepoch(C, C.reject.rejglobal, 0);
-            r{9} = C.trials * ICA_EPOCH;
-
-            C = pop_runica(C, 'icatype', 'runica', 'extended', 1, 'stop', 1E-7, 'interrupt', 'off');
-
-            %% 4. copy weights to the 0.1-45 Hz data
-            EEG.icawinv     = C.icawinv;
-            EEG.icasphere   = C.icasphere;
-            EEG.icaweights  = C.icaweights;
-            EEG.icachansind = C.icachansind;
-            EEG.icaact      = [];
-            EEG = eeg_checkset(EEG);
-            clear C
             n_ic = size(EEG.icaweights, 1);
             r{10} = n_ic;
 
