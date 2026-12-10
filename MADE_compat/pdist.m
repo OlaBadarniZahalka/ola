@@ -1,6 +1,6 @@
 function d = pdist(X, metric)
 % Stand-in for the Statistics Toolbox pdist(X,'euclidean'): distances
-% between all row pairs, in the order (1,2),(1,3),...,(2,3),...
+% between all row pairs, in the order (1,2), (1,3), then (2,3) and so on
 if nargin > 1 && ~strcmpi(metric, 'euclidean')
     error('pdist stand-in: only euclidean is supported');
 end
