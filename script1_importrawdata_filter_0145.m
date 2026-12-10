@@ -26,7 +26,11 @@
 close all; clearvars; clc;
 
 %% ── SETTINGS ────────────────────────────────────────────────────────────
-BASE_DIR = 'C:\Users\olaba\Dropbox\OlaEEG\eeganalysis';
+% Data folder = the folder ABOVE the folder of this script
+% (script in ...\eeganalysis\MatlabCodes  ->  data in ...\eeganalysis).
+% Works on any computer (C:\Users\olaba\... or C:\Users\A\...).
+BASE_DIR = fileparts(fileparts(mfilename('fullpath')));
+% BASE_DIR = 'C:\Users\A\Dropbox\OlaEEG\eeganalysis';   % or set it by hand
 
 % folder, raw-file suffix, output tag
 DATASETS = {
@@ -47,8 +51,9 @@ LP_CUTOFF = 45;           % Hz (was 30). 45 leaves a margin above the
                           % FOOOF fit range (up to 40 Hz) and stays below 50 Hz.
                           % Change to 40 here if you prefer.
 
-ELP_FILE  = 'C:\Users\olaba\Documents\MATLAB\ola eeg\eeglab_current\eeglab2023.0\plugins\dipfit\standard_BESA\standard-10-5-cap385.elp';
-LOCS_FILE = 'C:\Users\olaba\Documents\MATLAB\ola eeg\VP\VP_block1\Standard-10-20-Cap32new.locs';
+% Channel locations. The 32-channel .locs file you used before; put a copy
+% next to this script (MatlabCodes) or write its full path here.
+LOCS_FILE = 'Standard-10-20-Cap32new.locs';
 
 FILT_TAG  = sprintf('_ucbip_hlpfilt%02d%02d', round(HP_CUTOFF*10), LP_CUTOFF);  % '_ucbip_hlpfilt0145'
 
@@ -57,6 +62,39 @@ if ~exist('pop_loadset', 'file')
     error('EEGLAB is not on the path. Run: addpath(''<eeglab folder>''); eeglab nogui');
 end
 eeglab nogui;
+
+fprintf('\nData folder: %s\n', BASE_DIR);
+if ~isfolder(BASE_DIR)
+    error('Data folder not found: %s', BASE_DIR);
+end
+
+% standard 10-5 template that comes with EEGLAB (dipfit plugin)
+ELP_FILE = fullfile(fileparts(which('eeglab')), 'plugins', 'dipfit', 'standard_BESA', 'standard-10-5-cap385.elp');
+if ~isfile(ELP_FILE)
+    hits = dir(fullfile(fileparts(which('eeglab')), 'plugins', 'dipfit*', 'standard_BESA', 'standard-10-5-cap385.elp'));
+    if ~isempty(hits), ELP_FILE = fullfile(hits(1).folder, hits(1).name); end
+end
+
+% find the .locs file: as given, next to this script, or anywhere under BASE_DIR
+if ~isfile(LOCS_FILE)
+    [~, nm, ex] = fileparts(LOCS_FILE);
+    cand = fullfile(fileparts(mfilename('fullpath')), [nm ex]);
+    if isfile(cand)
+        LOCS_FILE = cand;
+    else
+        hits = dir(fullfile(BASE_DIR, '**', [nm ex]));
+        if ~isempty(hits)
+            LOCS_FILE = fullfile(hits(1).folder, hits(1).name);
+        else
+            LOCS_FILE = '';
+        end
+    end
+end
+if isempty(LOCS_FILE)
+    fprintf('[WARN] Standard-10-20-Cap32new.locs not found: locations taken from the 10-5 template by channel label.\n');
+else
+    fprintf('Channel locations: %s\n', LOCS_FILE);
+end
 
 %% ── LOOP ─────────────────────────────────────────────────────────────────
 summary = {};   % summary: one line per file
@@ -67,6 +105,7 @@ for d = 1:size(DATASETS, 1)
     out_part = DATASETS{d, 3};
     group    = DATASETS{d, 4};
     fprintf('\n===== %s =====\n', folder);
+    shown_listing = false;   % show the folder contents once if a file is missing
 
     for s = SUBJECTS.(group)
         id       = num2str(s);
@@ -75,6 +114,16 @@ for d = 1:size(DATASETS, 1)
 
         if ~isfile(fullfile(sub_path, raw_name))
             fprintf('  [SKIP] not found: %s\n', fullfile(sub_path, raw_name));
+            if ~shown_listing
+                if ~isfolder(sub_path)
+                    fprintf('         (folder does not exist: %s)\n', sub_path);
+                else
+                    f = dir(fullfile(sub_path, '*.set'));
+                    fprintf('         .set files in this folder:\n');
+                    fprintf('           %s\n', f.name);
+                end
+                shown_listing = true;
+            end
             summary(end+1, :) = {folder, id, 'MISSING', fullfile(sub_path, raw_name)}; %#ok<AGROW>
             continue
         end
@@ -93,8 +142,12 @@ for d = 1:size(DATASETS, 1)
             end
 
             % 3. channel locations
-            EEG = pop_chanedit(EEG, 'lookup', ELP_FILE, ...
-                                    'load', {LOCS_FILE, 'filetype', 'autodetect'});
+            if isempty(LOCS_FILE)
+                EEG = pop_chanedit(EEG, 'lookup', ELP_FILE);
+            else
+                EEG = pop_chanedit(EEG, 'lookup', ELP_FILE, ...
+                                        'load', {LOCS_FILE, 'filetype', 'autodetect'});
+            end
 
             % 4. band-pass filter
             EEG = pop_eegfiltnew(EEG, HP_CUTOFF, LP_CUTOFF);
