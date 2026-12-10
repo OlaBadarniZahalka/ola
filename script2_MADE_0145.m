@@ -85,8 +85,10 @@ if ~exist('pop_loadset', 'file')
 end
 eeglab nogui;
 addpath(fullfile(CODE_DIR, 'MADE_adjusted_ADJUST'));
+addpath(fullfile(CODE_DIR, 'MADE_compat'), '-end');   % nanmean, zscore ... if no Statistics Toolbox
 if ~exist('pop_firws', 'file'),      error('firfilt plugin not found.'); end
 if ~exist('adjusted_ADJUST', 'file'), error('MADE_adjusted_ADJUST folder not found next to this script.'); end
+if ~exist('nanmean', 'file'),        error('MADE_compat folder not found next to this script.'); end
 if ~exist('compute_GD_feat', 'file'), error('ADJUST plugin not found in eeglab/plugins.'); end
 if ~exist('channel_properties', 'file')        % FASTER unzipped but not on the path
     h = dir(fullfile(fileparts(which('eeglab')), 'plugins', '**', 'channel_properties.m'));
