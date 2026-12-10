@@ -14,6 +14,8 @@
 %         same parameters as before)
 %      6. save        <id><cond>_ucbip_hlpfilt0145_CH26_interp_reref_ASR.set
 %
+%  Script version: 3 (Excel files found automatically)
+%
 %  Excel files (one per dataset, in the MatlabCodes folder):
 %      column 1 = subject number
 %      column 2 = bad channels: numbers (position in the 26-channel data,
@@ -30,13 +32,13 @@ BASE_DIR = fileparts(CODE_DIR);                       % ...\eeganalysis
 IN_TAG  = '_ucbip_hlpfilt0145';
 OUT_TAG = '_ucbip_hlpfilt0145_CH26_interp_reref_ASR';
 
-% folder, name part, group, interpolation Excel file
-%   (names confirmed from the MatlabCodes folder)
+% folder, name part, group, interpolation Excel file(s)
+% If several names are given, the first one that exists in MatlabCodes is used.
 DATASETS = {
-    'eeg_open_eye',  '_eeg_open',     'NH', 'Interpolate_Channels_open_eye_new.xlsx';
-    'eeg_open_CI',   '_eeg_open_CI',  'CI', 'Interpolate_Channels_open_CI_new.xlsx';
-    'eeg_close_eye', '_eeg_close',    'NH', 'Interpolate_Channels_close_eye_new.xlsx';
-    'eeg_close_CI',  '_eeg_close_CI', 'CI', 'Interpolate_Channels_close_eye_CI_new.xlsx';
+    'eeg_open_eye',  '_eeg_open',     'NH', {'Interpolate_Channels_open_eye_new.xlsx'};
+    'eeg_open_CI',   '_eeg_open_CI',  'CI', {'Interpolate_Channels_open_CI_new.xlsx', 'Interpolate_Channels_open_eye_CI_new.xlsx'};
+    'eeg_close_eye', '_eeg_close',    'NH', {'Interpolate_Channels_close_eye_new.xlsx'};
+    'eeg_close_CI',  '_eeg_close_CI', 'CI', {'Interpolate_Channels_close_eye_CI_new.xlsx', 'Interpolate_Channels_close_CI_new.xlsx'};
 };
 
 SUBJECTS.NH = [2 3 4 6 7 9 10 11 12 13 15 16 17 18 19 20 21 22 23 24 25 26 28 29 30 31 32];
@@ -55,31 +57,34 @@ if ~exist('pop_loadset', 'file')
     error('EEGLAB is not on the path. Run: addpath(''<eeglab folder>''); eeglab nogui');
 end
 eeglab nogui;
-fprintf('\nData folder: %s\n', BASE_DIR);
+fprintf('\nScript 2, version 3\nData folder: %s\n', BASE_DIR);
 
-%% ── CHECK THE EXCEL FILES FIRST ──────────────────────────────────────────
-missing_xls = {};
+%% ── FIND THE EXCEL FILES FIRST ───────────────────────────────────────────
+XLS_FILE = cell(size(DATASETS, 1), 1);
 for d = 1:size(DATASETS, 1)
-    if ~isfile(fullfile(CODE_DIR, DATASETS{d, 4}))
-        missing_xls{end+1} = DATASETS{d, 4}; %#ok<AGROW>
+    cands = DATASETS{d, 4};
+    for c = 1:numel(cands)
+        if isfile(fullfile(CODE_DIR, cands{c}))
+            XLS_FILE{d} = fullfile(CODE_DIR, cands{c});
+            break
+        end
     end
-end
-if ~isempty(missing_xls)
-    fprintf('\nThese interpolation Excel files were not found in %s:\n', CODE_DIR);
-    fprintf('   %s\n', missing_xls{:});
-    f = dir(fullfile(CODE_DIR, '*nterpolat*.xls*'));
-    fprintf('Interpolation Excel files that ARE there:\n');
-    fprintf('   %s\n', f.name);
-    error('Fix the Excel names in DATASETS (column 4) and run again.');
+    if isempty(XLS_FILE{d})
+        f = dir(fullfile(CODE_DIR, '*nterpolat*.xls*'));
+        fprintf('Interpolation Excel files in %s:\n', CODE_DIR);
+        fprintf('   %s\n', f.name);
+        error('No interpolation Excel found for %s (tried: %s)', DATASETS{d, 1}, strjoin(cands, ', '));
+    end
+    fprintf('%-14s interpolation list: %s\n', DATASETS{d, 1}, XLS_FILE{d});
 end
 
 %% ── LOOP ─────────────────────────────────────────────────────────────────
 summary = {};
 
 for d = 1:size(DATASETS, 1)
-    [folder, part, group, xls] = DATASETS{d, :};
+    [folder, part, group] = DATASETS{d, 1:3};
     fprintf('\n===== %s =====\n', folder);
-    bad_table = readcell(fullfile(CODE_DIR, xls));
+    bad_table = readcell(XLS_FILE{d});
 
     for s = SUBJECTS.(group)
         id       = num2str(s);
