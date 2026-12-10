@@ -10,9 +10,9 @@
 %      NH eyes closed  eeg_close_eye\<id>\<id>_eeg_close.set
 %      CI eyes closed  eeg_close_CI\<id>\<id>_eeg_close_CI.set
 %
-%  Steps per subject:
 %  Subjects: NH = 2-32 without 5, 8, 14, 27 (27 subjects), CI = 1-25.
 %
+%  Steps per subject:
 %      1. load raw .set
 %      2. resample to 500 Hz
 %      3. channel locations (32-channel 10-20 cap)
