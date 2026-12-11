@@ -22,7 +22,7 @@
 %  Input : <id><part>_ucbip_hlpfilt0145.set          (from script 1)
 %          <id><part>_MADE_ICA.mat                   (from script 2)
 %  Output: <id><part>_ucbip_hlpfilt0145_MADE_ICL.set (2-s epochs, clean,
-%          26 channels, average reference) + MADE_ICL_report_0145.csv
+%          26 channels, average reference) + MADE_ICL_report_0145_<date_time>.csv
 %
 %  Steps (MADE step number in brackets):
 %   1. keep the 26 channels (electrodes near the implant removed, all subjects)
@@ -152,7 +152,9 @@ end
 
 REPORT_DIR = fullfile(CODE_DIR, 'MADE_reports');
 if ~isfolder(REPORT_DIR), mkdir(REPORT_DIR); end
-REPORT_FILE = fullfile(CODE_DIR, 'MADE_ICL_report_0145.csv');
+% one report per run (subjects done in an earlier run show DONE_BEFORE; their
+% values are in the earlier report file)
+REPORT_FILE = fullfile(CODE_DIR, ['MADE_ICL_report_0145_' datestr(now, 'yyyymmdd_HHMM') '.csv']);
 
 rep_head = {'folder','subject','status','faster_bad','excel_bad','ica_prep_bad', ...
             'n_bad_total','flag_gt10pct_bad','ica_seconds','n_ICs','ICs_removed', ...
