@@ -110,7 +110,8 @@ FRONTAL_CHANS   = {'Fp1','Fp2','F7','F8'};   % closest to the eyes (no EOG)
 EPOCH_CHAN_PCT  = 10;           % % interpolated channels -> epoch rejected
 MAX_BADCHAN_PCT = 10;           % % bad channels -> flag the subject
 
-SKIP_DONE = true;               % skip subjects whose output already exists
+SKIP_DONE = false;              % false = redo every subject, so the report of this run has all of them
+                                % (true = skip subjects whose output already exists)
 ONLY_SAVED_ICA = true;          % true = only subjects whose ICA script 2 already saved;
                                 % the others are skipped (run this script again later).
                                 % Lets this script run while script 2 is still running.
