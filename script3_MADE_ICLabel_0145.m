@@ -60,6 +60,16 @@ clear; clc;
 CODE_DIR = fileparts(mfilename('fullpath'));
 BASE_DIR = fileparts(CODE_DIR);              % ...\eeganalysis
 % BASE_DIR = 'C:\Users\A\Dropbox\OlaEEG\eeganalysis';   % or set it by hand
+% If the script is run from another folder (e.g. Downloads), use the usual place
+if ~isfolder(fullfile(BASE_DIR, 'eeg_open_eye'))
+    CODE_DIR = 'C:\Users\A\Dropbox\OlaEEG\eeganalysis\MatlabCodes';
+    BASE_DIR = fileparts(CODE_DIR);
+    fprintf('Data folders not next to this script; using %s\n', BASE_DIR);
+end
+if ~isfolder(fullfile(BASE_DIR, 'eeg_open_eye'))
+    error(['Folder eeg_open_eye not found in %s. Save this script in ' ...
+           '...\eeganalysis\MatlabCodes and run it from there.'], BASE_DIR);
+end
 
 DATASETS = {
 %   folder           name part        group   interpolation Excel (only for BADCHAN_SOURCE 'EXCEL'/'BOTH')
