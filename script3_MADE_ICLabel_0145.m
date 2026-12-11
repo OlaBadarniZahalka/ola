@@ -71,7 +71,7 @@ DATASETS = {
 SUBJECTS.NH = [2 3 4 6 7 9 10 11 12 13 15 16 17 18 19 20 21 22 23 24 25 26 28 29 30 31 32];
 SUBJECTS.CI = 1:25;
 
-TEST_ONLY = true;    % true = only NH 9 and 16, eyes open (ICA already saved for them)
+TEST_ONLY = false;   % true = only NH 9 and 16, eyes open (ICA already saved for them)
                      % false = all subjects
 if TEST_ONLY
     SUBJECTS.NH = [9 16]; SUBJECTS.CI = [];
@@ -111,6 +111,10 @@ EPOCH_CHAN_PCT  = 10;           % % interpolated channels -> epoch rejected
 MAX_BADCHAN_PCT = 10;           % % bad channels -> flag the subject
 
 SKIP_DONE = true;               % skip subjects whose output already exists
+ONLY_SAVED_ICA = true;          % true = only subjects whose ICA script 2 already saved;
+                                % the others are skipped (run this script again later).
+                                % Lets this script run while script 2 is still running.
+                                % false = subjects without a saved ICA get a new ICA here
 
 %% ── EEGLAB, plugins ─────────────────────────────────────────────────────
 if ~exist('pop_loadset', 'file')
@@ -187,6 +191,11 @@ for d = 1:size(DATASETS, 1)
             fprintf('[SKIP] not found: %s\n', fullfile(sub_path, in_name));
             r{3} = 'MISSING';  rep(end+1,:) = r;  continue
         end
+        ica_file = fullfile(sub_path, [id part '_MADE_ICA.mat']);
+        if (ONLY_SAVED_ICA || TEST_ONLY) && ~ica_ready(ica_file)
+            fprintf('[NO ICA YET] %s %s (run again when script 2 has done it)\n', folder, id);
+            r{3} = 'NO_ICA_YET';  rep(end+1,:) = r;  continue
+        end
         if SKIP_DONE && isfile(fullfile(sub_path, out_name))
             fprintf('[DONE before] %s\n', out_name);
             r{3} = 'DONE_BEFORE';  rep(end+1,:) = r;  continue
@@ -211,8 +220,7 @@ for d = 1:size(DATASETS, 1)
             labels = {EEG.chanlocs.labels};
 
             %% 2-4. bad channels + ICA; saved per subject, so a rerun skips them
-            ica_file = fullfile(sub_path, [id part '_MADE_ICA.mat']);
-            if isfile(ica_file)
+            if ica_ready(ica_file)
                 S = load(ica_file);
                 faster_bad = S.faster_bad;  excel_bad = S.excel_bad;  bad1 = S.bad1;
                 ica_bad_labels = S.ica_bad_labels;
@@ -229,8 +237,6 @@ for d = 1:size(DATASETS, 1)
                 EEG.icaact = [];
                 EEG = eeg_checkset(EEG);
                 fprintf('ICA loaded from %s\n', ica_file);
-            elseif TEST_ONLY
-                error('no saved ICA (%s); the test uses only subjects done by script 2', ica_file);
             else
                 %% 2. bad channels (MADE step 7: FASTER on a Cz-referenced copy)
                 faster_bad = [];  excel_bad = [];
@@ -434,11 +440,24 @@ for d = 1:size(DATASETS, 1)
 end
 
 write_report(rep, rep_head, REPORT_FILE);
-fprintf('\n%d OK, %d failed, %d missing. Report: %s\n', sum(strcmp(rep(:,3),'OK')), ...
-        sum(strcmp(rep(:,3),'FAILED')), sum(strcmp(rep(:,3),'MISSING')), REPORT_FILE);
+fprintf('\n%d OK, %d failed, %d missing, %d without ICA yet. Report: %s\n', sum(strcmp(rep(:,3),'OK')), ...
+        sum(strcmp(rep(:,3),'FAILED')), sum(strcmp(rep(:,3),'MISSING')), ...
+        sum(strcmp(rep(:,3),'NO_ICA_YET')), REPORT_FILE);
 
 
 %% ═══════════════════════════════════════════════════════════════════════
+function ok = ica_ready(f)
+% true if script 2 has finished saving the ICA in f (it is saved in two steps)
+    ok = false;
+    if ~isfile(f), return; end
+    try
+        v = who('-file', f);
+        ok = all(ismember({'icaweights','icasphere','icawinv','icachansind','bad1'}, v));
+    catch
+        ok = false;
+    end
+end
+
 function write_report(rep, head, f)
     T = cell2table(rep, 'VariableNames', head);
     try
