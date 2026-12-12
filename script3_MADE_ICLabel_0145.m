@@ -111,6 +111,7 @@ if MANUAL_ONLY, OUT_TAG = '_ucbip_hlpfilt0145_MADE_ICL_MAN'; end
 ADJUST_MODE = 'eye';
 ADJ_TAG = struct('eye','_ADJeye_ICL', 'all','_MADE_ICL', 'off','_ICLonly');
 OUT_TAG = strrep(OUT_TAG, '_MADE_ICL', ADJ_TAG.(ADJUST_MODE));
+MANUAL_FILE = fullfile(CODE_DIR, ['manual_IC_decisions' ADJ_TAG.(ADJUST_MODE) '.csv']);  % one file per mode
 
 % ICLabel (classes: 1 Brain 2 Muscle 3 Eye 4 Heart 5 Line Noise 6 Channel Noise 7 Other)
 ICL_THRESHOLD = 0.8;          % >= this probability in an artifact class -> removed

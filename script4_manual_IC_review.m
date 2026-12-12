@@ -1,9 +1,11 @@
 % =========================================================================
 %  script4_manual_IC_review.m
 %  Manual check of the ICs that are LEFT after the automatic cleaning
-%  (adjusted-ADJUST + ICLabel >= 0.8, script 3), for the subjects in REVIEW:
-%  strong muscle left in the spectrum (slope_flag in 3+ channels), or T7
-%  interpolated/flagged in CI (possible implant artifact).
+%  (script 3, ADJUST_MODE = 'eye': adjusted-ADJUST eye ICs + ICLabel Eye/Muscle
+%  >= 0.8), for the subjects in REVIEW: all CI files (implant artifact; the
+%  processor was on during the recording).
+%  The implant side is read from CI_implant_side.csv (subject,side with
+%  side R, L or B) and the electrodes over the implant are marked in red.
 %
 %  For each subject it shows:
 %    Figure 1: scalp map of every remaining IC, with its ICLabel class
@@ -11,8 +13,8 @@
 %  and you type what to do. Decisions are saved to manual_IC_decisions.csv
 %  (folder, subject, ICs, their ICLabel class, your reason, date).
 %  At the end it asks "Apply the decisions now?": y runs script 3 for these
-%  subjects only and writes new files ..._MADE_ICL_MAN.set (the automatic
-%  _MADE_ICL files stay, for the sensitivity analysis).
+%  subjects only and writes new files ..._ADJeye_ICL_MAN.set (the automatic
+%  _ADJeye_ICL files stay, for the sensitivity analysis).
 %
 %  Criteria (write them in the methods; decide on the IC, not on the slope):
 %   Muscle (Chaumon et al., 2015; ICLabel tutorial):
@@ -25,7 +27,8 @@
 %
 %  Input : <id><part>_ucbip_hlpfilt0145.set        (from script 1)
 %          <id><part>_MADE_ICA.mat                 (from script 2)
-%          <id><part>_ucbip_hlpfilt0145_MADE_ICL.set (script 3, ICs already removed)
+%          <id><part>_ucbip_hlpfilt0145_ADJeye_ICL.set (script 3, ICs already removed)
+%          CI_implant_side.csv (in MatlabCodes)
 % =========================================================================
 
 clear; clc;
@@ -43,19 +46,22 @@ end
 
 REVIEW = {
 %   folder          name part        subjects
-    'eeg_open_eye',  '_eeg_open',     [15 16 19 21 22 29 32];     % muscle in 3+ channels
-    'eeg_open_CI',   '_eeg_open_CI',  [3 8 9 13 17 19 20 21];     % muscle / T7 (implant side)
-    'eeg_close_CI',  '_eeg_close_CI', [3 8 12 15 19 20 21];       % T7 (implant side)
+    'eeg_open_CI',   '_eeg_open_CI',  [2:9 11:25];     % all CI, eyes open (no 1, 10)
+    'eeg_close_CI',  '_eeg_close_CI', 1:25;            % all CI, eyes closed
+%   'eeg_open_eye',  '_eeg_open',     [15 16 19 21 22 29 32];   % NH muscle (later, if needed)
 };
 
-DEC_FILE      = fullfile(CODE_DIR, 'manual_IC_decisions.csv');
+DEC_FILE      = fullfile(CODE_DIR, 'manual_IC_decisions_ADJeye_ICL.csv');  % read by script 3
+SIDE_FILE     = fullfile(CODE_DIR, 'CI_implant_side.csv');
+% electrodes over the implant (TP7/TP8, P7/P8 were removed in all subjects)
+SIDE_CH = struct('R', {{'T8','FT8','CP4','FC4'}}, 'L', {{'T7','FT7','CP3','FC3'}});
 SKIP_REVIEWED = true;    % true = subjects already in DEC_FILE are skipped
 RANDOM_ORDER  = true;    % review subjects in random order (not group by group)
 
 CHANNELS = {'Fp1','Fp2','F3','F4','F7','F8','FC3','FC4','FT7','FT8','C3','C4', ...
             'T7','T8','CP3','CP4','P3','P4','O1','O2','Fz','FCz','Cz','CPz','Pz','Oz'};
 IN_TAG  = '_ucbip_hlpfilt0145';
-ICL_TAG = '_ucbip_hlpfilt0145_MADE_ICL';
+ICL_TAG = '_ucbip_hlpfilt0145_ADJeye_ICL';
 DEC_VARS = {'folder','subject','ICs_manual','ICLabel_of_removed','reason','date'};
 
 %% ── EEGLAB ──────────────────────────────────────────────────────────────
@@ -64,6 +70,19 @@ if ~exist('pop_loadset', 'file')
 end
 eeglab nogui;
 if ~exist('iclabel', 'file'), error('ICLabel plugin not found.'); end
+
+%% ── IMPLANT SIDE ──────────────────────────────────────────────────────────
+side_of = containers.Map('KeyType', 'double', 'ValueType', 'char');
+if isfile(SIDE_FILE)
+    T = readtable(SIDE_FILE, 'TextType', 'char');
+    for k = 1:height(T)
+        v = upper(strtrim(char(string(T.side(k)))));
+        if ismember(v, {'R','L','B'}), side_of(T.subject(k)) = v; end
+    end
+    fprintf('Implant side (R/L/B) found for %d CI children in %s\n', side_of.Count, SIDE_FILE);
+else
+    warning('No %s: implant side not shown. Make it with columns subject,side (R/L/B).', SIDE_FILE);
+end
 
 %% ── LIST ────────────────────────────────────────────────────────────────
 todo = cell(0, 3);
@@ -124,7 +143,7 @@ for t = 1:size(todo, 1)
     % ICs removed automatically in script 3
     O = load(icl_file, '-mat');
     if isfield(O, 'EEG'), O = O.EEG; end
-    auto = unique([O.etc.MADE.badICs_ADJUST(:)' O.etc.MADE.badICs_ICLabel(:)']);
+    auto = unique(O.etc.MADE.badICs(:)');     % ICs script 3 really removed
     left = setdiff(1:n_ic, auto);
 
     % ICLabel (same ICA -> same values as in script 3)
@@ -149,6 +168,15 @@ for t = 1:size(todo, 1)
     end
     clear act
 
+    % implant side and its electrodes (red on the maps)
+    side = '?';
+    if contains(folder, 'CI') && isKey(side_of, s), side = side_of(s); end
+    side_ch = {};
+    if any(side == 'R'), side_ch = [side_ch SIDE_CH.R]; end
+    if any(side == 'L'), side_ch = [side_ch SIDE_CH.L]; end
+    if side == 'B', side_ch = [SIDE_CH.R SIDE_CH.L]; end
+    side_idx = find(ismember({EEG.chanlocs(EEG.icachansind).labels}, side_ch));
+
     % figure 1: maps, figure 2: spectra (same order)
     nl = numel(left);  nc = ceil(sqrt(nl * 1.5));  nr = ceil(nl / nc);
     ttl = cell(1, nl);
@@ -156,11 +184,16 @@ for t = 1:size(todo, 1)
         k = left(j);  [pm, cm] = max(P(k, :));
         ttl{j} = {sprintf('IC %d', k), sprintf('%s %.2f', cls{cm}, pm)};
     end
-    name = sprintf('%s %s | removed by ADJUST/ICLabel: %s', folder, id, num2str(auto));
+    name = sprintf('%s %s | implant: %s | removed automatically: %s', folder, id, side, num2str(auto));
     f1 = figure('Name', ['MAPS  ' name], 'NumberTitle', 'off', 'Color', 'w', 'Units', 'normalized', 'Position', [0 0.05 0.5 0.85]);
     for j = 1:nl
         subplot(nr, nc, j);
-        topoplot(EEG.icawinv(:, left(j)), EEG.chanlocs(EEG.icachansind), 'electrodes', 'off');
+        if isempty(side_idx)
+            topoplot(EEG.icawinv(:, left(j)), EEG.chanlocs(EEG.icachansind), 'electrodes', 'off');
+        else
+            topoplot(EEG.icawinv(:, left(j)), EEG.chanlocs(EEG.icachansind), 'electrodes', 'off', ...
+                     'emarker2', {side_idx, 'o', 'r', 4, 1});
+        end
         title(ttl{j}, 'FontSize', 8);
     end
     f2 = figure('Name', ['SPECTRA  ' name], 'NumberTitle', 'off', 'Color', 'w', 'Units', 'normalized', 'Position', [0.5 0.05 0.5 0.85]);
@@ -172,6 +205,7 @@ for t = 1:size(todo, 1)
         title(ttl{j}, 'FontSize', 8);
     end
 
+    fprintf('Implant side: %s (red circles: %s)\n', side, strjoin(side_ch, ' '));
     fprintf('ICs: %d | removed automatically: %s | left: %d\n', n_ic, num2str(auto), nl);
     fprintf(['Commands:\n' ...
              '  p 12 15   more detail for ICs 12 and 15 (map, ERP image, spectrum)\n' ...
@@ -229,7 +263,7 @@ end
 
 fprintf('\nDecisions file: %s\n', DEC_FILE);
 if isfile(DEC_FILE)
-    a = strtrim(input('Apply the decisions now (script 3 for these subjects only -> _MADE_ICL_MAN)? y/n: ', 's'));
+    a = strtrim(input('Apply the decisions now (script 3 for these subjects only -> _ADJeye_ICL_MAN)? y/n: ', 's'));
     if strcmpi(a, 'y')
         setenv('MADE_MANUAL_ONLY', '1');
         run(fullfile(CODE_DIR, 'script3_MADE_ICLabel_0145.m'));
