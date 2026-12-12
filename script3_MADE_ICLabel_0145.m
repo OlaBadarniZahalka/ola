@@ -91,6 +91,14 @@ end
 IN_TAG  = '_ucbip_hlpfilt0145';
 OUT_TAG = '_ucbip_hlpfilt0145_MADE_ICL';
 
+% Manual IC review (script4_manual_IC_review.m writes MANUAL_FILE)
+% false = automatic only (ADJUST + ICLabel), all subjects -> _MADE_ICL
+% true  = only the subjects in MANUAL_FILE; their manual ICs are removed too
+%         -> new files _MADE_ICL_MAN (the automatic files are kept)
+MANUAL_ONLY = false;
+MANUAL_FILE = fullfile(CODE_DIR, 'manual_IC_decisions.csv');
+if MANUAL_ONLY, OUT_TAG = '_ucbip_hlpfilt0145_MADE_ICL_MAN'; end
+
 % ICLabel (classes: 1 Brain 2 Muscle 3 Eye 4 Heart 5 Line Noise 6 Channel Noise 7 Other)
 ICL_THRESHOLD = 0.8;          % >= this probability in an artifact class -> removed
 ICL_ARTIFACT  = 2:6;          % Muscle, Eye, Heart, Line Noise, Channel Noise
@@ -166,6 +174,12 @@ if ~isfolder(REPORT_DIR), mkdir(REPORT_DIR); end
 % one report per run (subjects done in an earlier run show DONE_BEFORE; their
 % values are in the earlier report file)
 REPORT_FILE = fullfile(CODE_DIR, ['MADE_ICL_report_0145_' datestr(now, 'yyyymmdd_HHMM') '.csv']);
+man = {};
+if MANUAL_ONLY
+    REPORT_FILE = strrep(REPORT_FILE, 'MADE_ICL_report', 'MADE_ICL_MAN_report');
+    man = read_manual(MANUAL_FILE);
+    fprintf('Manual IC decisions: %d subjects in %s\n', size(man,1), MANUAL_FILE);
+end
 
 rep_head = {'folder','subject','status','faster_bad','excel_bad','ica_prep_bad', ...
             'n_bad_total','flag_gt10pct_bad','ica_seconds','n_ICs','ICs_removed', ...
@@ -174,6 +188,8 @@ rep_head = {'folder','subject','status','faster_bad','excel_bad','ica_prep_bad',
             'n_ICL_070','n_ICL_080','n_ICL_090'};
 for q = 1:numel(QC_CHANS), rep_head{end+1} = ['slope_' QC_CHANS{q}]; end %#ok<SAGROW>
 rep_head{end+1} = 'slope_flag';
+rep_head{end+1} = 'ICs_manual';
+C_FLAG = numel(rep_head) - 1;  C_MAN = numel(rep_head);
 rep = cell(0, numel(rep_head));
 
 %% ── LOOP ────────────────────────────────────────────────────────────────
@@ -198,8 +214,9 @@ for d = 1:size(DATASETS, 1)
         in_name  = [id part IN_TAG '.set'];
         out_name = [id part OUT_TAG '.set'];
         r = [{folder, s, '', '', '', '', NaN, false, NaN, NaN, '', NaN, NaN, NaN, ''}, ...
-             {'', '', '', NaN, NaN, NaN}, num2cell(NaN(1, numel(QC_CHANS))), {''}];
+             {'', '', '', NaN, NaN, NaN}, num2cell(NaN(1, numel(QC_CHANS))), {'', ''}];
 
+        if MANUAL_ONLY && isempty(get_manual(man, folder, s, true)), continue; end
         if ~isfile(fullfile(sub_path, in_name))
             fprintf('[SKIP] not found: %s\n', fullfile(sub_path, in_name));
             r{3} = 'MISSING';  rep(end+1,:) = r;  continue
@@ -360,7 +377,15 @@ for d = 1:size(DATASETS, 1)
             r{18} = strjoin(desc(:)', '; ');
             r{19} = n_chk(1);  r{20} = n_chk(2);  r{21} = n_chk(3);
 
-            badICs = unique([adjICs iclICs]);
+            manICs = [];
+            if MANUAL_ONLY
+                manICs = get_manual(man, folder, s, false);
+                bad_man = manICs(manICs < 1 | manICs > n_ic);
+                if ~isempty(bad_man), error('manual IC %d does not exist (n ICs = %d)', bad_man(1), n_ic); end
+            end
+            r{C_MAN} = num2str(manICs);
+            EEG.etc.MADE.badICs_manual = manICs;
+            badICs = unique([adjICs iclICs manICs]);
             r{11} = num2str(badICs);
             EEG.etc.MADE.badICs = badICs;
             EEG.etc.MADE.badICs_ADJUST  = adjICs;
@@ -434,15 +459,15 @@ for d = 1:size(DATASETS, 1)
                 r{21+q} = round(pf(1), 2);
                 if pf(1) > QC_FLAG, flagged{end+1} = QC_CHANS{q}; end %#ok<AGROW>
             end
-            r{end} = strjoin(flagged(:)', ' ');
+            r{C_FLAG} = strjoin(flagged(:)', ' ');
             clear X Pw
 
             EEG.setname = [id part OUT_TAG];
             pop_saveset(EEG, 'filename', out_name, 'filepath', sub_path);
             r{3} = 'OK';
-            fprintf(['[OK] %s | bad ch: %s | ICs ADJUST: %s | ICs ICLabel: %s | ' ...
+            fprintf(['[OK] %s | bad ch: %s | ICs ADJUST: %s | ICs ICLabel: %s | ICs manual: %s | ' ...
                      'epochs %d -> %d (%.1f%%) | slope flag: %s\n'], ...
-                    out_name, strjoin(all_bad, ' '), r{16}, r{17}, r{12}, r{13}, r{14}, r{end});
+                    out_name, strjoin(all_bad, ' '), r{16}, r{17}, r{C_MAN}, r{12}, r{13}, r{14}, r{C_FLAG});
         catch ME
             r{3} = 'FAILED';  r{15} = ME.message;
             fprintf(2, '[FAILED] %s %s: %s\n', folder, id, ME.message);
@@ -469,6 +494,26 @@ function ok = ica_ready(f)
     catch
         ok = false;
     end
+end
+
+function man = read_manual(f)
+% manual_IC_decisions.csv (from script4_manual_IC_review.m) -> {folder, subject, ICs}
+    man = cell(0, 3);
+    if ~isfile(f), error('Manual IC file not found: %s (run script4_manual_IC_review first)', f); end
+    T = readtable(f, 'Delimiter', ',', 'TextType', 'char', 'Format', '%s%f%s%s%s%s');
+    for k = 1:height(T)
+        ics = str2num(char(T.ICs_manual{k})); %#ok<ST2NM>
+        man(end+1, :) = {T.folder{k}, T.subject(k), ics(:)'}; %#ok<AGROW>
+    end
+end
+
+function ics = get_manual(man, folder, subj, as_flag)
+% ICs chosen by hand for this subject; with as_flag, [] if the subject is not listed
+    ics = [];
+    k = find(strcmp(man(:,1), folder) & cellfun(@(x) isequal(x, subj), man(:,2)), 1, 'last');
+    if isempty(k), return; end
+    ics = man{k, 3};
+    if as_flag, ics = true; end
 end
 
 function write_report(rep, head, f)
