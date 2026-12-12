@@ -10,9 +10,9 @@
 %    Figure 2: spectrum of every remaining IC (1-45 Hz, dB)
 %  and you type what to do. Decisions are saved to manual_IC_decisions.csv
 %  (folder, subject, ICs, their ICLabel class, your reason, date).
-%  The data are NOT changed here. To apply the decisions, run script 3 with
-%  MANUAL_ONLY = true: it writes new files ..._MADE_ICL_MAN.set for these
-%  subjects only (the automatic files stay, for the sensitivity analysis).
+%  At the end it asks "Apply the decisions now?": y runs script 3 for these
+%  subjects only and writes new files ..._MADE_ICL_MAN.set (the automatic
+%  _MADE_ICL files stay, for the sensitivity analysis).
 %
 %  Criteria (write them in the methods; decide on the IC, not on the slope):
 %   Muscle (Chaumon et al., 2015; ICLabel tutorial):
@@ -228,7 +228,15 @@ for t = 1:size(todo, 1)
 end
 
 fprintf('\nDecisions file: %s\n', DEC_FILE);
-fprintf('To apply them: in script3_MADE_ICLabel_0145.m set MANUAL_ONLY = true and run it.\n');
+if isfile(DEC_FILE)
+    a = strtrim(input('Apply the decisions now (script 3 for these subjects only -> _MADE_ICL_MAN)? y/n: ', 's'));
+    if strcmpi(a, 'y')
+        setenv('MADE_MANUAL_ONLY', '1');
+        run(fullfile(CODE_DIR, 'script3_MADE_ICLabel_0145.m'));
+    else
+        fprintf('Later: run script4_manual_IC_review again (it skips reviewed subjects) and answer y.\n');
+    end
+end
 
 
 %% ═══════════════════════════════════════════════════════════════════════

@@ -95,7 +95,9 @@ OUT_TAG = '_ucbip_hlpfilt0145_MADE_ICL';
 % false = automatic only (ADJUST + ICLabel), all subjects -> _MADE_ICL
 % true  = only the subjects in MANUAL_FILE; their manual ICs are removed too
 %         -> new files _MADE_ICL_MAN (the automatic files are kept)
-MANUAL_ONLY = false;
+% Script 4 sets this for you at its end (you answer y); nothing to change here.
+MANUAL_ONLY = strcmp(getenv('MADE_MANUAL_ONLY'), '1');
+setenv('MADE_MANUAL_ONLY', '');
 MANUAL_FILE = fullfile(CODE_DIR, 'manual_IC_decisions.csv');
 if MANUAL_ONLY, OUT_TAG = '_ucbip_hlpfilt0145_MADE_ICL_MAN'; end
 
