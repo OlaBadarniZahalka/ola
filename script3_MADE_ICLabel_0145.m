@@ -6,7 +6,8 @@
 %    an IC is removed if ICLabel gives it >= 0.8 probability for Eye or
 %    Muscle (as in the MS resting-state analysis, IC_rejection_log.mat, and
 %    Litwinczuk et al. 2026, bioRxiv 10.64898/2026.09.28.754984).
-%    With ADJUST_ON = true, ICs marked by adjusted-ADJUST are removed too.
+%    plus the eye ICs (blink, horizontal, vertical) of adjusted-ADJUST
+%    (ADJUST_MODE = 'eye'; ICLabel alone misses many eye ICs in children).
 %  Why: in the script-2 output, muscle (EMG) remained in T7/T8/F3/F4/Fp
 %  (flat spectrum above 16 Hz); adjusted-ADJUST does not look for muscle ICs.
 %
@@ -35,7 +36,7 @@
 %   4. ICA weights copied to the 0.1-45 Hz data [9]
 %   5. adjusted-ADJUST marks blink, eye-movement and discontinuity ICs [10];
 %      ICLabel >= 0.8 marks eye and muscle ICs; ICLabel ICs are removed,
-%      ADJUST ICs only if ADJUST_ON = true [11]
+%      ADJUST eye ICs removed with ADJUST_MODE = 'eye', all ADJUST ICs with 'all' [11]
 %   6. 2-s epochs [12]
 %   7. +-125 uV (children, MADE Table 1) [14]:
 %        - frontal channels Fp1 Fp2 F7 F8 over threshold -> epoch rejected
@@ -101,11 +102,15 @@ setenv('MADE_MANUAL_ONLY', '');
 MANUAL_FILE = fullfile(CODE_DIR, 'manual_IC_decisions.csv');
 if MANUAL_ONLY, OUT_TAG = '_ucbip_hlpfilt0145_MADE_ICL_MAN'; end
 
-% IC removal by ADJUST + ICLabel (true) or by ICLabel alone (false), as in
-% Litwinczuk et al. 2026. false writes ..._ICLonly.set and its own report;
-% the ADJUST + ICLabel files are kept, so both versions can be compared.
-ADJUST_ON = false;
-if ~ADJUST_ON, OUT_TAG = strrep(OUT_TAG, '_MADE_ICL', '_ICLonly'); end
+% Which adjusted-ADJUST ICs are removed together with the ICLabel ICs.
+% Each mode writes its own files and report, so the versions can be compared.
+%   'eye' : adjusted-ADJUST blink + eye-movement ICs + ICLabel   -> _ADJeye_ICL
+%   'all' : all adjusted-ADJUST ICs (also discontinuity) + ICLabel -> _MADE_ICL
+%   'off' : ICLabel only                                         -> _ICLonly
+%   (ICLabel only lost 30-65% of the epochs in children: blinks stay in Fp/F7/F8)
+ADJUST_MODE = 'eye';
+ADJ_TAG = struct('eye','_ADJeye_ICL', 'all','_MADE_ICL', 'off','_ICLonly');
+OUT_TAG = strrep(OUT_TAG, '_MADE_ICL', ADJ_TAG.(ADJUST_MODE));
 
 % ICLabel (classes: 1 Brain 2 Muscle 3 Eye 4 Heart 5 Line Noise 6 Channel Noise 7 Other)
 ICL_THRESHOLD = 0.8;          % >= this probability in an artifact class -> removed
@@ -188,7 +193,7 @@ if MANUAL_ONLY
     man = read_manual(MANUAL_FILE);
     fprintf('Manual IC decisions: %d subjects in %s\n', size(man,1), MANUAL_FILE);
 end
-if ~ADJUST_ON, REPORT_FILE = strrep(REPORT_FILE, 'MADE_ICL', 'ICLonly'); end
+REPORT_FILE = strrep(REPORT_FILE, 'MADE_ICL', ADJ_TAG.(ADJUST_MODE)(2:end));
 
 rep_head = {'folder','subject','status','faster_bad','excel_bad','ica_prep_bad', ...
             'n_bad_total','flag_gt10pct_bad','ica_seconds','n_ICs','ICs_removed', ...
@@ -363,11 +368,13 @@ for d = 1:size(DATASETS, 1)
             r{10} = n_ic;
 
             %% 5. adjusted-ADJUST (MADE step 10-11)
-            badICs = [];
+            badICs = [];  adj_eye = [];
             if size(EEG.icaweights,1) == size(EEG.icaweights,2)
                 E1 = eeg_regepochs(EEG, 'recurrence', 1, 'limits', [0 1], 'rmbase', NaN, 'eventtype', '999');
                 E1 = eeg_checkset(E1);
-                badICs = adjusted_ADJUST(E1, fullfile(REPORT_DIR, [id part '_adjust_report']));
+                [badICs, adj_h, adj_v, adj_b, adj_d] = adjusted_ADJUST(E1, fullfile(REPORT_DIR, [id part '_adjust_report']));
+                adj_eye = unique([adj_h(:)' adj_v(:)' adj_b(:)']);  adj_eye = adj_eye(adj_eye > 0);
+                r{15} = sprintf('ADJUST eye: %s | discontinuity: %s', num2str(adj_eye), num2str(unique(adj_d(:)')));
                 close all; clear E1
             else
                 r{15} = 'rank < channels: ADJUST skipped, choose ICs by hand';
@@ -375,7 +382,10 @@ for d = 1:size(DATASETS, 1)
             end
             adjICs = unique(badICs(:)');
             adjICs_found = adjICs;              % kept for the report
-            if ~ADJUST_ON, adjICs = []; r{15} = 'ADJUST off: ICLabel only (ADJUST ICs not removed)'; end
+            switch ADJUST_MODE
+                case 'eye', adjICs = adj_eye;
+                case 'off', adjICs = [];
+            end
 
             %% 5b. ICLabel (continuous 0.1-45 Hz data, same ICA)
             EEG = iclabel(EEG, 'default');
@@ -407,7 +417,7 @@ for d = 1:size(DATASETS, 1)
             if numel(badICs) == n_ic, error('all ICs marked bad'); end
             v0 = sum(var(double(EEG.data), 0, 2));
             both = unique([adjICs_found iclICs manICs]);    % variance if ADJUST + ICLabel were removed
-            if ~ADJUST_ON && ~isempty(both) && numel(both) < n_ic
+            if ~strcmp(ADJUST_MODE,'all') && ~isempty(both) && numel(both) < n_ic
                 Et = pop_subcomp(EEG, both, 0);
                 r{C_VAR2} = round(100 * (1 - sum(var(double(Et.data), 0, 2)) / v0), 1);  clear Et
             end
@@ -416,7 +426,7 @@ for d = 1:size(DATASETS, 1)
                 EEG = eeg_checkset(EEG);
             end
             r{C_VAR} = round(100 * (1 - sum(var(double(EEG.data), 0, 2)) / v0), 1);
-            if ADJUST_ON, r{C_VAR2} = r{C_VAR}; end
+            if strcmp(ADJUST_MODE,'all'), r{C_VAR2} = r{C_VAR}; end
 
             %% 6. 2-s epochs
             EEG = eeg_regepochs(EEG, 'recurrence', REST_EPOCH, 'limits', [0 REST_EPOCH], ...
