@@ -3,10 +3,10 @@
 %  Same as script2_MADE_0145.m (MADE pipeline, Debnath et al., 2020,
 %  Psychophysiology 57:e13580), plus ICLabel (Pion-Tonachini et al., 2019,
 %  NeuroImage 198:181-197) at step 5:
-%    an IC is removed if adjusted-ADJUST marks it OR ICLabel gives it
-%    >= 0.8 probability for any artifact class (Muscle, Eye, Heart,
-%    Line Noise, Channel Noise), as in Litwinczuk et al. (2026, bioRxiv
-%    10.64898/2026.09.28.754984; adolescents, resting EEG, aperiodic exponent).
+%    an IC is removed if ICLabel gives it >= 0.8 probability for Eye or
+%    Muscle (as in the MS resting-state analysis, IC_rejection_log.mat, and
+%    Litwinczuk et al. 2026, bioRxiv 10.64898/2026.09.28.754984).
+%    With ADJUST_ON = true, ICs marked by adjusted-ADJUST are removed too.
 %  Why: in the script-2 output, muscle (EMG) remained in T7/T8/F3/F4/Fp
 %  (flat spectrum above 16 Hz); adjusted-ADJUST does not look for muscle ICs.
 %
@@ -34,8 +34,8 @@
 %      removed; extended Infomax (runica, stop 1e-7)
 %   4. ICA weights copied to the 0.1-45 Hz data [9]
 %   5. adjusted-ADJUST marks blink, eye-movement and discontinuity ICs [10];
-%      ICLabel >= 0.8 marks muscle/eye/heart/line/channel-noise ICs;
-%      both are removed [11]
+%      ICLabel >= 0.8 marks eye and muscle ICs; ICLabel ICs are removed,
+%      ADJUST ICs only if ADJUST_ON = true [11]
 %   6. 2-s epochs [12]
 %   7. +-125 uV (children, MADE Table 1) [14]:
 %        - frontal channels Fp1 Fp2 F7 F8 over threshold -> epoch rejected
@@ -109,7 +109,7 @@ if ~ADJUST_ON, OUT_TAG = strrep(OUT_TAG, '_MADE_ICL', '_ICLonly'); end
 
 % ICLabel (classes: 1 Brain 2 Muscle 3 Eye 4 Heart 5 Line Noise 6 Channel Noise 7 Other)
 ICL_THRESHOLD = 0.8;          % >= this probability in an artifact class -> removed
-ICL_ARTIFACT  = 2:6;          % Muscle, Eye, Heart, Line Noise, Channel Noise
+ICL_ARTIFACT  = [2 3];        % Muscle, Eye only (as in the MS analysis); 2:6 adds Heart, Line, Channel Noise
 ICL_CHECK     = [0.7 0.8 0.9];% counts saved in the report, for manual checks
 
 % Spectral check after cleaning (report only, nothing is removed)
