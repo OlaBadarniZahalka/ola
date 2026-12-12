@@ -101,6 +101,12 @@ setenv('MADE_MANUAL_ONLY', '');
 MANUAL_FILE = fullfile(CODE_DIR, 'manual_IC_decisions.csv');
 if MANUAL_ONLY, OUT_TAG = '_ucbip_hlpfilt0145_MADE_ICL_MAN'; end
 
+% IC removal by ADJUST + ICLabel (true) or by ICLabel alone (false), as in
+% Litwinczuk et al. 2026. false writes ..._ICLonly.set and its own report;
+% the ADJUST + ICLabel files are kept, so both versions can be compared.
+ADJUST_ON = false;
+if ~ADJUST_ON, OUT_TAG = strrep(OUT_TAG, '_MADE_ICL', '_ICLonly'); end
+
 % ICLabel (classes: 1 Brain 2 Muscle 3 Eye 4 Heart 5 Line Noise 6 Channel Noise 7 Other)
 ICL_THRESHOLD = 0.8;          % >= this probability in an artifact class -> removed
 ICL_ARTIFACT  = 2:6;          % Muscle, Eye, Heart, Line Noise, Channel Noise
@@ -182,6 +188,7 @@ if MANUAL_ONLY
     man = read_manual(MANUAL_FILE);
     fprintf('Manual IC decisions: %d subjects in %s\n', size(man,1), MANUAL_FILE);
 end
+if ~ADJUST_ON, REPORT_FILE = strrep(REPORT_FILE, 'MADE_ICL', 'ICLonly'); end
 
 rep_head = {'folder','subject','status','faster_bad','excel_bad','ica_prep_bad', ...
             'n_bad_total','flag_gt10pct_bad','ica_seconds','n_ICs','ICs_removed', ...
@@ -191,7 +198,10 @@ rep_head = {'folder','subject','status','faster_bad','excel_bad','ica_prep_bad',
 for q = 1:numel(QC_CHANS), rep_head{end+1} = ['slope_' QC_CHANS{q}]; end %#ok<SAGROW>
 rep_head{end+1} = 'slope_flag';
 rep_head{end+1} = 'ICs_manual';
-C_FLAG = numel(rep_head) - 1;  C_MAN = numel(rep_head);
+rep_head{end+1} = 'pct_var_removed';        % % of signal variance in the ICs removed here
+rep_head{end+1} = 'pct_var_ADJUST_ICLabel';  % same if ADJUST + ICLabel ICs were removed
+C_FLAG = numel(rep_head) - 3;  C_MAN = numel(rep_head) - 2;
+C_VAR  = numel(rep_head) - 1;  C_VAR2 = numel(rep_head);
 rep = cell(0, numel(rep_head));
 
 %% ── LOOP ────────────────────────────────────────────────────────────────
@@ -216,7 +226,7 @@ for d = 1:size(DATASETS, 1)
         in_name  = [id part IN_TAG '.set'];
         out_name = [id part OUT_TAG '.set'];
         r = [{folder, s, '', '', '', '', NaN, false, NaN, NaN, '', NaN, NaN, NaN, ''}, ...
-             {'', '', '', NaN, NaN, NaN}, num2cell(NaN(1, numel(QC_CHANS))), {'', ''}];
+             {'', '', '', NaN, NaN, NaN}, num2cell(NaN(1, numel(QC_CHANS))), {'', '', NaN, NaN}];
 
         if MANUAL_ONLY && isempty(get_manual(man, folder, s, true)), continue; end
         if ~isfile(fullfile(sub_path, in_name))
@@ -364,6 +374,8 @@ for d = 1:size(DATASETS, 1)
                 warning('%s %s: %s', folder, id, r{15});
             end
             adjICs = unique(badICs(:)');
+            adjICs_found = adjICs;              % kept for the report
+            if ~ADJUST_ON, adjICs = []; r{15} = 'ADJUST off: ICLabel only (ADJUST ICs not removed)'; end
 
             %% 5b. ICLabel (continuous 0.1-45 Hz data, same ICA)
             EEG = iclabel(EEG, 'default');
@@ -374,7 +386,7 @@ for d = 1:size(DATASETS, 1)
             n_chk = arrayfun(@(t) sum(pmax >= t), ICL_CHECK);
             desc = arrayfun(@(k) sprintf('%d:%s %.2f', k, cls{ICL_ARTIFACT(cmax(k))}, pmax(k)), ...
                             find(pmax >= min(ICL_CHECK))', 'UniformOutput', false);
-            r{16} = num2str(adjICs);
+            r{16} = num2str(adjICs_found);
             r{17} = num2str(iclICs);
             r{18} = strjoin(desc(:)', '; ');
             r{19} = n_chk(1);  r{20} = n_chk(2);  r{21} = n_chk(3);
@@ -393,10 +405,18 @@ for d = 1:size(DATASETS, 1)
             EEG.etc.MADE.badICs_ADJUST  = adjICs;
             EEG.etc.MADE.badICs_ICLabel = iclICs;
             if numel(badICs) == n_ic, error('all ICs marked bad'); end
+            v0 = sum(var(double(EEG.data), 0, 2));
+            both = unique([adjICs_found iclICs manICs]);    % variance if ADJUST + ICLabel were removed
+            if ~ADJUST_ON && ~isempty(both) && numel(both) < n_ic
+                Et = pop_subcomp(EEG, both, 0);
+                r{C_VAR2} = round(100 * (1 - sum(var(double(Et.data), 0, 2)) / v0), 1);  clear Et
+            end
             if ~isempty(badICs)
                 EEG = pop_subcomp(EEG, badICs, 0);
                 EEG = eeg_checkset(EEG);
             end
+            r{C_VAR} = round(100 * (1 - sum(var(double(EEG.data), 0, 2)) / v0), 1);
+            if ADJUST_ON, r{C_VAR2} = r{C_VAR}; end
 
             %% 6. 2-s epochs
             EEG = eeg_regepochs(EEG, 'recurrence', REST_EPOCH, 'limits', [0 REST_EPOCH], ...
@@ -468,8 +488,8 @@ for d = 1:size(DATASETS, 1)
             pop_saveset(EEG, 'filename', out_name, 'filepath', sub_path);
             r{3} = 'OK';
             fprintf(['[OK] %s | bad ch: %s | ICs ADJUST: %s | ICs ICLabel: %s | ICs manual: %s | ' ...
-                     'epochs %d -> %d (%.1f%%) | slope flag: %s\n'], ...
-                    out_name, strjoin(all_bad, ' '), r{16}, r{17}, r{C_MAN}, r{12}, r{13}, r{14}, r{C_FLAG});
+                     'variance removed %.1f%% | epochs %d -> %d (%.1f%%) | slope flag: %s\n'], ...
+                    out_name, strjoin(all_bad, ' '), r{16}, r{17}, r{C_MAN}, r{C_VAR}, r{12}, r{13}, r{14}, r{C_FLAG});
         catch ME
             r{3} = 'FAILED';  r{15} = ME.message;
             fprintf(2, '[FAILED] %s %s: %s\n', folder, id, ME.message);
