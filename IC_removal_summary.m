@@ -52,7 +52,7 @@ NOTES = {
     'eeg_open_CI',  16, 'same file as eeg_close_CI 16 (duplicate): check TRC';
     'eeg_close_CI', 22, 'less than 60 s clean data';
     'eeg_open_CI',  5,  'little data (80 s): sensitivity analysis';
-    'eeg_open_CI',  20, '10 ICs removed (limit): sensitivity analysis';
+    'eeg_open_CI',  20, '9 ICs removed (IC 9 kept, conservative)';
     'eeg_open_CI',  9,  'manual ICs 16 17: re-check that both are at the T7/T8 edge';
 };
 % narrow beta/gamma peak in many ICs (probably the processor): check in FOOOF
@@ -66,7 +66,7 @@ AGREED.eeg_close_CI = {1,[22 24]; 2,15; 3,[14 15]; 4,23; 5,[]; 6,25; 7,[21 24];
     24,[]; 25,[24 25]};
 AGREED.eeg_open_CI = {2,[13 19]; 3,[7 14]; 4,23; 5,[]; 6,[19 25]; 7,24; 8,[];
     9,[16 17]; 11,[]; 12,[10 21]; 13,[12 17]; 14,[]; 15,[18 21]; 16,25; 17,[];
-    18,[5 24]; 19,[]; 20,[9 23]; 21,[11 15 19]; 22,20; 23,23; 24,[]; 25,[10 12]};
+    18,[5 24]; 19,[]; 20,23; 21,[11 15 19]; 22,20; 23,23; 24,[]; 25,[]};
 
 %% ── EEGLAB ──────────────────────────────────────────────────────────────
 if ~exist('pop_loadset', 'file')
