@@ -402,6 +402,27 @@ for d = 1:size(DATASETS, 1)
             r{18} = strjoin(desc(:)', '; ');
             r{19} = n_chk(1);  r{20} = n_chk(2);  r{21} = n_chk(3);
 
+            % Manual mode: remove exactly the automatic ICs of the reviewed
+            % _ADJeye_ICL file (the manual choice was made on the ICs left there),
+            % even if ADJUST / ICLabel give a slightly different list now.
+            if MANUAL_ONLY
+                auto_name = [id part strrep(OUT_TAG, '_MAN', '') '.set'];
+                if isfile(fullfile(sub_path, auto_name))
+                    A = pop_loadset('filename', auto_name, 'filepath', sub_path, 'loadmode', 'info');
+                    a_adj = reshape(A.etc.MADE.badICs_ADJUST, 1, []);
+                    a_icl = reshape(A.etc.MADE.badICs_ICLabel, 1, []);
+                    if ~isequal(a_adj, reshape(adjICs, 1, [])) || ~isequal(a_icl, reshape(iclICs, 1, []))
+                        fprintf('  note: automatic ICs now ADJUST [%s] ICLabel [%s]; using the reviewed ADJUST [%s] ICLabel [%s]\n', ...
+                            num2str(adjICs), num2str(iclICs), num2str(a_adj), num2str(a_icl));
+                        r{15} = [r{15} ' | auto ICs taken from reviewed file'];
+                    end
+                    adjICs = a_adj;  iclICs = a_icl;  r{17} = num2str(iclICs);
+                    clear A
+                else
+                    warning('%s %s: reviewed file %s not found, automatic ICs recomputed', folder, id, auto_name);
+                end
+            end
+
             manICs = [];
             if MANUAL_ONLY
                 manICs = get_manual(man, folder, s, false);

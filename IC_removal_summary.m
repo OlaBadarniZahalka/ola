@@ -9,6 +9,9 @@
 %    NH : <id>_eeg_open/close_ucbip_hlpfilt0145_ADJeye_ICL.set
 %    CI : <id>_eeg_open/close_CI_ucbip_hlpfilt0145_ADJeye_ICL_MAN.set
 %
+%  It also checks that each CI _MAN file removed the same automatic ICs as
+%  the _ADJeye_ICL file that was reviewed, and lists the files to redo.
+%
 %  Output (in MatlabCodes): IC_removal_summary_ADJeye_ICL.xlsx
 %    sheet "per_file"  : one row per recording
 %    sheet "by_group"  : mean / SD / range per group x condition
@@ -90,6 +93,7 @@ head = {'group','condition','subject','folder','file','n_ICs', ...
         'epochs','seconds','exclude','flags'};
 rows = cell(0, numel(head));
 chk  = cell(0, 5);
+redo = {};          % _MAN files whose automatic ICs differ from the reviewed file
 
 for d = 1:size(DATASETS, 1)
     [folder, part, group, cond, tag] = DATASETS{d, :};
@@ -133,6 +137,17 @@ for d = 1:size(DATASETS, 1)
             if ~isempty(ka) && ~isequal(sort(A{ka,2}(:)'), sort(man(:)'))
                 chk(end+1, :) = {folder, s, num2str(man), num2str(A{ka,2}), reason}; %#ok<AGROW>
                 flags{end+1} = sprintf('manual differs from review (%s)', num2str(A{ka,2})); %#ok<SAGROW>
+            end
+            % automatic ICs must be the same as in the reviewed _ADJeye_ICL file
+            rev_name = [id part strrep(tag, '_MAN', '') '.set'];
+            if isfile(fullfile(fpath, rev_name))
+                R = pop_loadset('filename', rev_name, 'filepath', fpath, 'loadmode', 'info');
+                if ~isequal(get_field(R.etc.MADE, 'badICs_ADJUST'), adj) || ...
+                   ~isequal(get_field(R.etc.MADE, 'badICs_ICLabel'), icl)
+                    flags{end+1} = sprintf('AUTO ICs DIFFER from reviewed file (%s): delete _MAN and run again', ...
+                        num2str(unique([get_field(R.etc.MADE, 'badICs_ADJUST') get_field(R.etc.MADE, 'badICs_ICLabel')]))); %#ok<SAGROW>
+                    redo{end+1} = fullfile(fpath, fname); %#ok<SAGROW>
+                end
             end
             if ismember(s, PEAK_SUBJ), flags{end+1} = 'narrow beta/gamma peak: check FOOOF'; end %#ok<SAGROW>
         end
@@ -180,6 +195,15 @@ if isempty(chk)
 else
     fprintf('\nCheck: %d recordings differ from the review (sheet "check"):\n', height(C));
     disp(C)
+end
+
+if ~isempty(redo)
+    fprintf('\n%d CI files removed other automatic ICs than the reviewed file:\n', numel(redo));
+    fprintf('  %s\n', redo{:});
+    fprintf(['Fix: delete these .set/.fdt files, run script4_manual_IC_review again and answer y\n' ...
+             '(script 3 now takes the automatic ICs from the reviewed _ADJeye_ICL file).\n']);
+else
+    fprintf('All CI _MAN files have the same automatic ICs as the reviewed files.\n');
 end
 
 %% ── WRITE ───────────────────────────────────────────────────────────────
