@@ -110,7 +110,7 @@ for d = 1:size(DATASETS, 1)
             end
             continue
         end
-        EEG = pop_loadset('filename', fname, 'filepath', fpath, 'loadmode', 'info');
+        [~, EEG] = evalc('pop_loadset(''filename'', fname, ''filepath'', fpath, ''loadmode'', ''info'')');   % quiet: hides the harmless .fdt messages
         M = EEG.etc.MADE;
         adj = get_field(M, 'badICs_ADJUST');
         icl = get_field(M, 'badICs_ICLabel');
@@ -148,7 +148,7 @@ for d = 1:size(DATASETS, 1)
             % automatic ICs must be the same as in the reviewed _ADJeye_ICL file
             rev_name = [id part strrep(tag, '_MAN', '') '.set'];
             if isfile(fullfile(fpath, rev_name))
-                R = pop_loadset('filename', rev_name, 'filepath', fpath, 'loadmode', 'info');
+                [~, R] = evalc('pop_loadset(''filename'', rev_name, ''filepath'', fpath, ''loadmode'', ''info'')');
                 if ~isequal(get_field(R.etc.MADE, 'badICs_ADJUST'), adj) || ...
                    ~isequal(get_field(R.etc.MADE, 'badICs_ICLabel'), icl)
                     flags{end+1} = sprintf('AUTO ICs DIFFER from reviewed file (%s): delete _MAN and run again', ...
