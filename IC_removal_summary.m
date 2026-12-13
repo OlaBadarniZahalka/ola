@@ -116,7 +116,14 @@ for d = 1:size(DATASETS, 1)
         icl = get_field(M, 'badICs_ICLabel');
         man = get_field(M, 'badICs_manual');
         all_ic = get_field(M, 'badICs');
-        n_ic = size(EEG.icaweights, 1) + numel(all_ic);   % ICs left + ICs removed
+        % number of ICs from the saved ICA weights (the ICA in the cleaned file can be emptied)
+        ica_mat = fullfile(fpath, [id part '_MADE_ICA.mat']);
+        if isfile(ica_mat)
+            W = load(ica_mat, 'icaweights');  n_ic = size(W.icaweights, 1);  clear W
+        else
+            n_ic = size(EEG.icaweights, 1) + numel(all_ic);
+            flags{end+1} = 'ICA .mat not found, n_ICs estimated'; %#ok<SAGROW>
+        end
         n_auto = numel(unique([adj icl]));
         sec = EEG.trials * EEG.pnts / EEG.srate;
 
