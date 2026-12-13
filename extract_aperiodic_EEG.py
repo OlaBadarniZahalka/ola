@@ -141,6 +141,14 @@ MAX_ERROR = 0.15
 NARROW_FMIN = 15
 NARROW_THRESH = 0.3
 NARROW_MAX_WIDTH = 1.5
+# FOOOF peaks within this distance (Hz) of a narrow line in the same channel are
+# not used as theta/alpha/beta peaks (they are equipment lines, not rhythms).
+LINE_GUARD_HZ = 1.0
+
+# Channel outliers within a recording (typically EMG, which flattens the
+# spectrum): exponent more than OUTLIER_MAD robust SDs from the median exponent
+# of the other channels of the same recording. Applied identically in NH and CI.
+OUTLIER_MAD = 3.0
 
 
 # =============================================================================
@@ -207,12 +215,15 @@ def narrow_peaks(freqs, psd):
 # =============================================================================
 # HELPERS
 # =============================================================================
-def strongest_peak(peaks, lo, hi):
-    """(CF, PW, BW) of the strongest peak with CF in [lo, hi), else NaNs."""
+def strongest_peak(peaks, lo, hi, lines=()):
+    """(CF, PW, BW) of the strongest peak with CF in [lo, hi), else NaNs.
+    Peaks within LINE_GUARD_HZ of a narrow line are ignored."""
     if peaks is None or len(peaks) == 0:
         return np.nan, np.nan, np.nan
     peaks = np.atleast_2d(peaks)
     in_band = (peaks[:, 0] >= lo) & (peaks[:, 0] < hi)
+    for f in lines:
+        in_band &= np.abs(peaks[:, 0] - f) > LINE_GUARD_HZ
     if not in_band.any():
         return np.nan, np.nan, np.nan
     sub = peaks[in_band]
@@ -228,7 +239,8 @@ def base_row(group, cond, sid, fname, ch):
                Fit_error=np.nan, N_peaks=np.nan)
     for b in BANDS:
         row.update({f"{b}_CF": np.nan, f"{b}_PW": np.nan, f"{b}_BW": np.nan})
-    row.update(Narrow_peaks_Hz="", QC_ok=False, Note="")
+    row.update(Narrow_peaks_Hz="", Exponent_robust_z=np.nan,
+               QC_fit_ok=False, QC_ok=False, Note="")
     return row
 
 
@@ -290,7 +302,8 @@ def process_file(path, group, cond, sid, qc_dir, settings):
             continue
         fm = fg.get_fooof(k)
         k += 1
-        r["Narrow_peaks_Hz"] = " ".join(f"{f:g}" for f in narrow_peaks(freqs, psds[i]))
+        lines = narrow_peaks(freqs, psds[i])
+        r["Narrow_peaks_Hz"] = " ".join(f"{f:g}" for f in lines)
         if not fm.has_model:
             r["Note"] = "fit failed"
             continue
@@ -300,11 +313,25 @@ def process_file(path, group, cond, sid, qc_dir, settings):
                  R_squared=fm.r_squared_, Fit_error=fm.error_,
                  N_peaks=len(fm.peak_params_))
         for b, (lo, hi) in BANDS.items():
-            cf, pw, bw = strongest_peak(fm.peak_params_, lo, hi)
+            cf, pw, bw = strongest_peak(fm.peak_params_, lo, hi, lines)
             r.update({f"{b}_CF": cf, f"{b}_PW": pw, f"{b}_BW": bw})
         ok = (fm.r_squared_ >= MIN_R2) and (fm.error_ <= MAX_ERROR) and (ap[-1] > 0)
-        r["QC_ok"] = bool(ok)
+        r["QC_fit_ok"] = r["QC_ok"] = bool(ok)
         r["Note"] = "" if ok else "low fit quality"
+
+    # channel outliers within the recording (robust z of the exponent)
+    fitted = [r for r in rows if r["QC_fit_ok"]]
+    if len(fitted) >= 5:
+        e = np.array([r["Exponent"] for r in fitted])
+        med = np.median(e)
+        mad = 1.4826 * np.median(np.abs(e - med))
+        if mad > 0:
+            for r in fitted:
+                z = (r["Exponent"] - med) / mad
+                r["Exponent_robust_z"] = round(float(z), 2)
+                if abs(z) > OUTLIER_MAD:
+                    r["QC_ok"] = False
+                    r["Note"] = "exponent outlier within recording (likely EMG)"
 
     for r in rows:
         r.update(Epochs=n_ep, Seconds=round(seconds, 1),
@@ -382,7 +409,10 @@ def write_settings(out_dir, settings):
         f.write(f"Fit range: {FREQ_RANGE[0]}-{FREQ_RANGE[1]} Hz, one fit per channel\n")
         f.write(f"FOOOF settings: {settings}\n")
         f.write(f"Bands: {BANDS}\n")
-        f.write(f"Channel QC: R2 >= {MIN_R2}, error <= {MAX_ERROR}, exponent > 0\n")
+        f.write(f"Channel QC: R2 >= {MIN_R2}, error <= {MAX_ERROR}, exponent > 0, and "
+                f"exponent within {OUTLIER_MAD:g} robust SD (MAD) of the recording median "
+                f"(QC_fit_ok = fit criteria only)\n")
+        f.write(f"Band peaks: FOOOF peaks within {LINE_GUARD_HZ:g} Hz of a narrow line ignored\n")
         f.write(f"ROIs: {ROIS}\n")
         f.write(f"Excluded: {EXCLUDE}; and < {MIN_SECONDS} s clean data\n")
         f.write(f"Sensitivity flags: {SENSITIVITY}\n")
@@ -452,8 +482,20 @@ def main(base_dir, aperiodic_mode):
 
     used = df[~df["Excluded"]]
     fitted = used[used["Exponent"].notna()]
-    print(f"\n[QC] {(~fitted['QC_ok']).sum()} of {len(fitted)} channel fits below the QC "
-          f"thresholds (recordings not excluded; see 'Note')")
+    print(f"\n[QC] {(~fitted['QC_fit_ok']).sum()} of {len(fitted)} channel fits below the fit "
+          f"thresholds (R2/error/exponent); recordings not excluded")
+    outl = fitted[fitted["QC_fit_ok"] & ~fitted["QC_ok"]]
+    print(f"[QC] {len(outl)} more channels flagged as exponent outliers within their "
+          f"recording (|robust z| > {OUTLIER_MAD:g})")
+    if len(outl):
+        print("     per group/condition:")
+        print(outl.groupby(["Group", "Condition"]).size().to_string())
+        print("     per ROI:")
+        print(outl.groupby(["Group", outl["ROI"].replace("", "none")]).size().to_string())
+        print("     recordings with >= 3 outlier channels:")
+        many = outl.groupby(["Group", "Condition", "Subject"])["Channel"].apply(" ".join)
+        many = many[many.str.split().str.len() >= 3]
+        print(many.to_string() if len(many) else "     none")
     print(f"[QC] excluded recordings: {int(rec['Excluded'].sum())}; missing files: {len(missing_files)}")
     nar = rec[rec["Channels_with_narrow_peak"] > 0]
     if len(nar):
