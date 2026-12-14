@@ -27,18 +27,35 @@ OUTLIER_SD   <- 2.5            # a priori, as in Dakwar-Kawar et al. (2024)
 MEASURES <- c("SpeechInNoise_MELE", "DigitSpan", "DigitForward", "DigitBackward",
               "Vocabulary", "BlockDesign", "EstimatedIQ", "SSQ_total", "SIFTER_total")
 
-roi_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_ROI.csv")
-if (!file.exists(roi_file)) {
-  message("APERIODIC_ALL_DATA_ROI.csv not found -> select it in the window")
+# Finds the newest file whose name starts with the given name, so that
+# browser copies such as "APERIODIC_ALL_DATA_ROI (2).csv" are found as well.
+find_file <- function(dir, stem) {
+  f <- list.files(dir, pattern = paste0("^", stem, ".*\\.csv$"), full.names = TRUE)
+  if (length(f) == 0) return(NA_character_)
+  f[which.max(file.mtime(f))]
+}
+roi_file <- find_file(DATA_DIR, "APERIODIC_ALL_DATA_ROI")
+if (is.na(roi_file)) {
+  message("APERIODIC_ALL_DATA_ROI.csv not found -> select the ROI file (not the CHANNEL file)")
   roi_file <- file.choose(); DATA_DIR <- dirname(roi_file)
 }
-ch_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL.csv")
+ch_file <- find_file(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL")
+if (is.na(ch_file)) ch_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL.csv")
+
+# Guard against picking the wrong file
+hdr <- names(read_csv(roi_file, n_max = 0, show_col_types = FALSE))
+if ("Channel" %in% hdr || !"n_channels" %in% hdr)
+  stop("The ROI file you selected is not the ROI file (it has a 'Channel' column):\n  ", roi_file,
+       "\nSelect APERIODIC_ALL_DATA_ROI.csv instead.")
+message("ROI file    : ", roi_file)
+message("Channel file: ", ch_file)
 OUT_TXT <- file.path(DATA_DIR, paste0("behaviour_analysis_output",
                      if (length(EXCLUDE) == 0) "_with_CI_9" else "", ".txt"))
 sink(OUT_TXT, split = TRUE)
 cat("Behaviour analysis |", format(Sys.time()), "| excluded:",
     if (length(EXCLUDE)) paste(EXCLUDE, collapse = ", ") else "none",
     "| outliers >", OUTLIER_SD, "SD\n")
+cat("ROI file:", basename(roi_file), "| channel file:", basename(ch_file), "\n")
 
 drop_outliers <- function(d, ...) d %>% group_by(...) %>%
   mutate(z = (Exponent - mean(Exponent, na.rm = TRUE)) / sd(Exponent, na.rm = TRUE)) %>%
