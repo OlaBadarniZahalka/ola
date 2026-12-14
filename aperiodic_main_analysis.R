@@ -59,7 +59,8 @@ RUN_LEAVE_ONE_OUT <- FALSE   # TRUE = robustness check (takes ~1 min)
 # 34:bhae236): values beyond 2.5 SD of the group mean are removed before testing.
 # Screened within Group x Condition x ROI, separately for each measure; only the
 # flagged value is removed (set to NA), not the child.
-# Options: "SD2.5" (main), "SD2", "MAD2.5" (Leys et al. 2013), "none".
+# Options: "SD2.5" (main), "SD2", "MAD2.5" (Leys et al. 2013),
+#          "IQR1.5" (Tukey: below Q1 - 1.5 IQR or above Q3 + 1.5 IQR), "none".
 REMOVE_OUTLIERS <- "SD2.5"
 if (length(args) >= 2) REMOVE_OUTLIERS <- args[2]
 
@@ -72,6 +73,18 @@ suppressPackageStartupMessages({
 })
 options(contrasts = c("contr.sum", "contr.poly"))
 emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
+
+# Outlier score: |score| > 1 means outlier, for every rule
+outlier_score <- function(x, rule) {
+  switch(rule,
+    SD2.5  = (x - mean(x, na.rm = TRUE)) / sd(x, na.rm = TRUE) / 2.5,
+    SD2    = (x - mean(x, na.rm = TRUE)) / sd(x, na.rm = TRUE) / 2,
+    MAD2.5 = (x - median(x, na.rm = TRUE)) / mad(x, na.rm = TRUE) / 2.5,
+    IQR1.5 = {
+      q <- quantile(x, c(.25, .75), na.rm = TRUE); w <- 1.5 * (q[[2]] - q[[1]])
+      ifelse(x < q[[1]], (x - q[[1]]) / w, ifelse(x > q[[2]], (x - q[[2]]) / w, 0)) },
+    stop("unknown REMOVE_OUTLIERS rule: ", rule))
+}
 
 # ---- OUTPUT FILE ------------------------------------------------------------
 OUT_TXT <- file.path(DATA_DIR, paste0("main_analysis_output",
@@ -110,15 +123,12 @@ roi <- read_csv(roi_file, show_col_types = FALSE) %>%
 DVS_ALL <- intersect(c("Exponent", "Offset", "Theta_PW", "Theta_CF", "Theta_BW", "Alpha_PW", "Alpha_CF", "Alpha_BW",
                        "Beta_PW", "Beta_CF", "Beta_BW"), names(roi))
 if (REMOVE_OUTLIERS != "none") {
-  cut <- c(SD2.5 = 2.5, SD2 = 2, MAD2.5 = 2.5)[[REMOVE_OUTLIERS]]
   rep <- data.frame()
   for (v in DVS_ALL) {
     z <- roi %>% group_by(Group, Condition, ROI) %>%
-      mutate(z = if (startsWith(REMOVE_OUTLIERS, "SD"))
-                   (.data[[v]] - mean(.data[[v]], na.rm = TRUE)) / sd(.data[[v]], na.rm = TRUE)
-                 else (.data[[v]] - median(.data[[v]], na.rm = TRUE)) / mad(.data[[v]], na.rm = TRUE)) %>%
+      mutate(z = outlier_score(.data[[v]], REMOVE_OUTLIERS)) %>%
       ungroup() %>% pull(z)
-    out <- !is.na(z) & abs(z) > cut
+    out <- !is.na(z) & abs(z) > 1
     ok  <- !is.na(roi[[v]])
     rep <- rbind(rep, data.frame(measure = v, n = sum(ok), removed = sum(out),
                                  pct = round(100 * mean(out[ok]), 1),
@@ -198,9 +208,8 @@ if (file.exists(ch_file)) {
   cat("\n================ 2. ELECTRODE LEVEL (electrode random, no ROI averaging) ================\n")
   if (REMOVE_OUTLIERS != "none") {
     z <- ch %>% group_by(Group, Condition, Channel) %>%
-      mutate(z = if (startsWith(REMOVE_OUTLIERS, "SD")) (Exponent - mean(Exponent)) / sd(Exponent)
-                 else (Exponent - median(Exponent)) / mad(Exponent)) %>% ungroup() %>% pull(z)
-    out <- abs(z) > c(SD2.5 = 2.5, SD2 = 2, MAD2.5 = 2.5)[[REMOVE_OUTLIERS]]
+      mutate(z = outlier_score(Exponent, REMOVE_OUTLIERS)) %>% ungroup() %>% pull(z)
+    out <- !is.na(z) & abs(z) > 1
     cat(sprintf("Outlier values removed (%s, within Group x Condition x electrode): %d of %d (NH %.1f%%, CI %.1f%%)\n",
                 REMOVE_OUTLIERS, sum(out), nrow(ch),
                 100 * mean(out[ch$Group == "NH"]), 100 * mean(out[ch$Group == "CI"])))
