@@ -11,6 +11,7 @@ DATA_DIR <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis/FOOOF_ADJeye_ICL"
 ROI_NAME <- "APERIODIC_ALL_DATA_ROI_1.csv"
 EXCLUDE  <- c("CI_9")
 SCORE    <- "SpeechInNoise_MELE"; SCORE_LABEL <- "Speech in noise (MELE)"
+WITHIN_GROUP_LINES <- FALSE   # TRUE = also draw a regression line per group
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) >= 1) DATA_DIR <- args[1]
 
@@ -57,10 +58,10 @@ lab <- d %>% group_by(Condition) %>% summarise(txt = paste0(
 
 COL <- c(NH = "#257de0", CI = "#f47230")
 g <- ggplot(d, aes(Exponent, S)) +
-  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, colour = "grey20",
-              linetype = "dashed", linewidth = 0.7) +
-  geom_smooth(aes(colour = Group), method = "lm", formula = y ~ x, se = FALSE, linewidth = 0.9,
-              show.legend = FALSE) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, colour = "black",
+              linetype = if (WITHIN_GROUP_LINES) "dashed" else "solid", linewidth = 0.8) +
+  { if (WITHIN_GROUP_LINES) geom_smooth(aes(colour = Group), method = "lm", formula = y ~ x,
+                                        se = FALSE, linewidth = 0.9, show.legend = FALSE) } +
   geom_point(aes(fill = Group, shape = Group), size = 2.8, colour = "white", stroke = 0.6) +
   geom_text(data = lab, aes(x = min(d$Exponent), y = min(d$S) - 22, label = txt), hjust = 0, vjust = 0,
             size = 3, colour = "grey25", lineheight = 1.05) +
@@ -70,7 +71,9 @@ g <- ggplot(d, aes(Exponent, S)) +
   scale_fill_manual(values = COL, name = NULL) +
   scale_shape_manual(values = c(NH = 21, CI = 24), name = NULL) +
   labs(x = "Aperiodic exponent, temporal ROI (FT7 T7 FT8 T8)", y = SCORE_LABEL,
-       caption = "Dashed line: whole sample. Coloured lines: within group. r = partial correlation controlling for age.") +
+       caption = paste0(if (WITHIN_GROUP_LINES) "Dashed line: whole sample. Coloured lines: within group. "
+                        else "Black line: regression across the whole sample (both groups). ",
+                        "r = partial correlation controlling for age.")) +
   theme_minimal(base_size = 12) +
   theme(panel.grid.minor = element_blank(), panel.grid.major = element_line(colour = "grey92"),
         legend.position = "top", strip.text = element_text(face = "bold", size = 12),
