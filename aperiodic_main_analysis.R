@@ -172,18 +172,44 @@ qqnorm(resid(m_exp)); qqline(resid(m_exp))
 par(mfrow = c(1, 1))
 
 # =============================================================================
-# 2. SENSITIVITY: electrode as random effect (19 ROI electrodes)
+# 2. ELECTRODE LEVEL: no averaging within ROI (18 ROI electrodes)
+#    Same fixed effects; electrode (nested in ROI) is a random effect:
+#    Exponent ~ Group * Condition * ROI + Age_c + (1 | child) + (1 | child:condition)
+#               + (1 | electrode) + (1 | child:electrode)
+#    Outlier values: same rule as above, within Group x Condition x electrode.
 # =============================================================================
 ch_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL.csv")
 if (file.exists(ch_file)) {
-  ch <- read_csv(ch_file, show_col_types = FALSE) %>% filter(!is.na(ROI)) %>% prep() %>%
-    mutate(Channel = factor(Channel))
-  m_el <- lmer(Exponent ~ Group * Condition + Age_c + (1 | Subject_ID) +
+  ch <- read_csv(ch_file, show_col_types = FALSE) %>% filter(!is.na(ROI), !is.na(Exponent)) %>%
+    prep() %>%
+    mutate(Channel = factor(Channel),
+           ROI = factor(ROI, levels = levels(roi$ROI)))
+  cat("\n================ 2. ELECTRODE LEVEL (electrode random, no ROI averaging) ================\n")
+  if (REMOVE_OUTLIERS != "none") {
+    z <- ch %>% group_by(Group, Condition, Channel) %>%
+      mutate(z = if (startsWith(REMOVE_OUTLIERS, "SD")) (Exponent - mean(Exponent)) / sd(Exponent)
+                 else (Exponent - median(Exponent)) / mad(Exponent)) %>% ungroup() %>% pull(z)
+    out <- abs(z) > c(SD2.5 = 2.5, SD2 = 2, MAD2.5 = 2.5)[[REMOVE_OUTLIERS]]
+    cat(sprintf("Outlier values removed (%s, within Group x Condition x electrode): %d of %d (NH %.1f%%, CI %.1f%%)\n",
+                REMOVE_OUTLIERS, sum(out), nrow(ch),
+                100 * mean(out[ch$Group == "NH"]), 100 * mean(out[ch$Group == "CI"])))
+    ch <- ch[!out, ]
+  }
+  cat("Electrodes:", nlevels(droplevels(ch$Channel)), " rows:", nrow(ch), "\n")
+  m_el <- lmer(Exponent ~ Group * Condition * ROI + Age_c + (1 | Subject_ID) +
                  (1 | Subject_ID:Condition) + (1 | Channel) + (1 | Subject_ID:Channel), data = ch)
-  cat("\n================ 2. SENSITIVITY: electrode random ================\n")
-  if (REMOVE_OUTLIERS != "none") cat("(electrode level: ROI outlier rule not applied)\n")
   print(anova(m_el, type = 3, ddf = "Satterthwaite"))
+  cat("\nRandom effects (SD):\n"); print(VarCorr(m_el))
+  cat("\nCI - NH overall:\n")
   print(summary(pairs(emmeans(m_el, ~ Group), reverse = TRUE), infer = TRUE))
+  cat("\nCI - NH per condition (Holm):\n")
+  print(summary(pairs(emmeans(m_el, ~ Group | Condition), reverse = TRUE),
+                by = NULL, adjust = "holm", infer = TRUE))
+  cat("\nCI - NH per ROI (Holm):\n")
+  print(summary(pairs(emmeans(m_el, ~ Group | ROI), reverse = TRUE), by = NULL, adjust = "holm"))
+  cat("\nCI - NH per ROI and condition (Holm, 10 tests):\n")
+  print(summary(pairs(emmeans(m_el, ~ Group | ROI * Condition), reverse = TRUE),
+                by = NULL, adjust = "holm"))
 }
 
 # =============================================================================
