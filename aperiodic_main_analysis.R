@@ -12,9 +12,11 @@
 #  Data  : new FOOOF (0.1-45 Hz files, MADE + ADJUST eye + ICLabel, manual
 #          implant-IC review for CI; fit 1-40 Hz per channel; channel QC incl.
 #          within-recording exponent outliers). Files made by build_analysis_files.py.
-#  Sample (main): all children, all usable recordings (the LMM handles a missing
-#          condition), no statistical outlier removal, age (centred) as covariate.
-#  Sensitivity: set EXCLUDE <- c("CI_9") and/or BOTH_CONDITIONS <- TRUE and run again
+#  Sample (main): all children except CI_9, all usable recordings (the LMM handles
+#          a missing condition), age (centred) as covariate. Outlier values beyond
+#          2.5 SD of the group mean (within Group x Condition x ROI) removed a priori,
+#          as in Dakwar-Kawar et al. (2024).
+#  Sensitivity: change EXCLUDE, BOTH_CONDITIONS or REMOVE_OUTLIERS and run again
 #          (the output file name records the settings).
 #
 #  1. GROUP   Exponent ~ Group * Condition * ROI + Age + (1 | child)      [main]
@@ -46,10 +48,12 @@ if (length(args) >= 1) DATA_DIR <- args[1]
 EXCLUDE         <- c("CI_9") # children excluded from all analyses
 BOTH_CONDITIONS <- FALSE     # TRUE = keep only children with both conditions (sensitivity)
 RUN_LEAVE_ONE_OUT <- FALSE   # TRUE = robustness check (takes ~1 min)
-# Outlier values (sensitivity): "none", "MAD2.5" (|x - median| > 2.5 MAD, Leys et al. 2013)
-# or "SD2" (|x - mean| > 2 SD), within Group x Condition x ROI, separately for each
-# measure. Only the flagged value is removed (set to NA), not the child.
-REMOVE_OUTLIERS <- "none"
+# Outlier values, defined a priori as in Dakwar-Kawar et al. (2024, Cereb Cortex
+# 34:bhae236): values beyond 2.5 SD of the group mean are removed before testing.
+# Screened within Group x Condition x ROI, separately for each measure; only the
+# flagged value is removed (set to NA), not the child.
+# Options: "SD2.5" (main), "SD2", "MAD2.5" (Leys et al. 2013), "none".
+REMOVE_OUTLIERS <- "SD2.5"
 if (length(args) >= 2) REMOVE_OUTLIERS <- args[2]
 
 # ---- PACKAGES ---------------------------------------------------------------
@@ -97,19 +101,24 @@ roi <- read_csv(roi_file, show_col_types = FALSE) %>%
 DVS_ALL <- intersect(c("Exponent", "Offset", "Alpha_PW", "Alpha_CF", "Alpha_BW",
                        "Beta_PW", "Beta_CF", "Beta_BW"), names(roi))
 if (REMOVE_OUTLIERS != "none") {
-  n_out <- c()
+  cut <- c(SD2.5 = 2.5, SD2 = 2, MAD2.5 = 2.5)[[REMOVE_OUTLIERS]]
+  rep <- data.frame()
   for (v in DVS_ALL) {
     z <- roi %>% group_by(Group, Condition, ROI) %>%
-      mutate(z = if (REMOVE_OUTLIERS == "SD2")
+      mutate(z = if (startsWith(REMOVE_OUTLIERS, "SD"))
                    (.data[[v]] - mean(.data[[v]], na.rm = TRUE)) / sd(.data[[v]], na.rm = TRUE)
                  else (.data[[v]] - median(.data[[v]], na.rm = TRUE)) / mad(.data[[v]], na.rm = TRUE)) %>%
       ungroup() %>% pull(z)
-    out <- !is.na(z) & abs(z) > ifelse(REMOVE_OUTLIERS == "SD2", 2, 2.5)
-    n_out[v] <- sum(out)
+    out <- !is.na(z) & abs(z) > cut
+    ok  <- !is.na(roi[[v]])
+    rep <- rbind(rep, data.frame(measure = v, n = sum(ok), removed = sum(out),
+                                 pct = round(100 * mean(out[ok]), 1),
+                                 pct_NH = round(100 * mean(out[ok & roi$Group == "NH"]), 1),
+                                 pct_CI = round(100 * mean(out[ok & roi$Group == "CI"]), 1)))
     roi[[v]][out] <- NA
   }
-  cat("Outlier values removed (", REMOVE_OUTLIERS, ", per measure):\n", sep = "")
-  print(n_out)
+  cat("Outlier values removed (", REMOVE_OUTLIERS, ", within Group x Condition x ROI):\n", sep = "")
+  print(rep, row.names = FALSE)
 }
 roi_all <- roi                                  # all rows (offset and periodic sections)
 roi     <- roi %>% filter(!is.na(Exponent))     # exponent sections
