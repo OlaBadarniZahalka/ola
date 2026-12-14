@@ -27,8 +27,16 @@ EXCLUDE    <- c("CI_9")          # set to c() to keep CI_9
 OUTLIER_SD <- 2.5
 MIDLINE    <- c("Fz", "Cz", "Pz", "Oz")
 AGE_COL    <- "Age_years"        # exact age at testing, in years with decimals
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) >= 1) DATA_DIR <- args[1]
 
+# Newest file in dir whose name starts with stem (e.g. "APERIODIC_ALL_DATA_ROI (1).csv")
+find_file <- function(dir, stem) {
+  f <- list.files(dir, pattern = paste0("^", stem, ".*\\.csv$"), full.names = TRUE)
+  if (length(f) == 0) NA_character_ else f[which.max(file.mtime(f))]
+}
 ch_file <- file.path(DATA_DIR, CH_NAME)
+if (!file.exists(ch_file)) { f2 <- find_file(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL"); if (!is.na(f2)) ch_file <- f2 }
 if (!file.exists(ch_file)) {
   message(CH_NAME, " not found -> select the CHANNEL file")
   ch_file <- file.choose(); DATA_DIR <- dirname(ch_file)
