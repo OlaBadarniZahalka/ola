@@ -40,6 +40,7 @@ Run:
     python extract_aperiodic_EEG.py
     python extract_aperiodic_EEG.py --aperiodic-mode knee     (sensitivity analysis)
     python extract_aperiodic_EEG.py --psd-only                (spectra only, no FOOOF)
+    python extract_aperiodic_EEG.py --ci-auto                 (sensitivity: CI without manual IC review)
 """
 
 import argparse
@@ -432,8 +433,17 @@ def recordings(base_dir):
             yield group, cond, sid, find_file(base_dir, group, cond, sid)
 
 
-def main(base_dir, aperiodic_mode):
-    out_dir = os.path.join(base_dir, OUT_SUBDIR + ("" if aperiodic_mode == "fixed" else "_knee"))
+def use_ci_auto_files():
+    """Sensitivity analysis: CI files WITHOUT the manual implant-IC review
+    (same automatic cleaning as NH)."""
+    for cond in ("closed", "open"):
+        folder, template = DATASETS[("CI", cond)]
+        DATASETS[("CI", cond)] = (folder, template.replace("_ADJeye_ICL_MAN.set", "_ADJeye_ICL.set"))
+
+
+def main(base_dir, aperiodic_mode, ci_auto=False):
+    out_dir = os.path.join(base_dir, OUT_SUBDIR + ("" if aperiodic_mode == "fixed" else "_knee")
+                           + ("_CIauto" if ci_auto else ""))
     qc_dir = os.path.join(out_dir, "FOOOF_QC")
     os.makedirs(qc_dir, exist_ok=True)
     settings = dict(FOOOF_SETTINGS, aperiodic_mode=aperiodic_mode)
@@ -543,8 +553,13 @@ if __name__ == "__main__":
                     help="'knee' = sensitivity analysis, written to FOOOF_ADJeye_ICL_knee")
     ap.add_argument("--psd-only", action="store_true",
                     help="only save the power spectra (ALL_PATIENTS_PSD.csv), no FOOOF")
+    ap.add_argument("--ci-auto", action="store_true",
+                    help="sensitivity: CI files without the manual implant-IC review "
+                         "(_ADJeye_ICL, like NH); written to FOOOF_ADJeye_ICL_CIauto")
     args = ap.parse_args()
+    if args.ci_auto:
+        use_ci_auto_files()
     if args.psd_only:
         main_psd(args.base_dir)
     else:
-        main(args.base_dir, args.aperiodic_mode)
+        main(args.base_dir, args.aperiodic_mode, args.ci_auto)

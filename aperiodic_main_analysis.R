@@ -9,8 +9,13 @@
 #  loaded at the start. If you run one section alone, run "SETTINGS",
 #  "PACKAGES" and "DATA" first.
 #
-#  Sample: without CI_9, only children with both eyes-closed and eyes-open data,
-#          no statistical outlier removal, age (centred) as covariate.
+#  Data  : new FOOOF (0.1-45 Hz files, MADE + ADJUST eye + ICLabel, manual
+#          implant-IC review for CI; fit 1-40 Hz per channel; channel QC incl.
+#          within-recording exponent outliers). Files made by build_analysis_files.py.
+#  Sample (main): all children, all usable recordings (the LMM handles a missing
+#          condition), no statistical outlier removal, age (centred) as covariate.
+#  Sensitivity: set EXCLUDE <- c("CI_9") and/or BOTH_CONDITIONS <- TRUE and run again
+#          (the output file name records the settings).
 #
 #  1. GROUP   Exponent ~ Group * Condition * ROI + Age + (1 | child)      [main]
 #             Offset   ~ same                                            [secondary]
@@ -35,9 +40,11 @@
 # =============================================================================
 
 # ---- SETTINGS ---------------------------------------------------------------
-DATA_DIR        <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis"
-EXCLUDE         <- c("CI_9")
-BOTH_CONDITIONS <- TRUE      # keep only children with both conditions
+DATA_DIR        <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis/FOOOF_ADJeye_ICL"
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) >= 1) DATA_DIR <- args[1]
+EXCLUDE         <- c()       # e.g. c("CI_9") for a sensitivity analysis
+BOTH_CONDITIONS <- FALSE     # TRUE = keep only children with both conditions (sensitivity)
 RUN_LEAVE_ONE_OUT <- FALSE   # TRUE = robustness check (takes ~1 min)
 
 # ---- PACKAGES ---------------------------------------------------------------
@@ -49,6 +56,11 @@ suppressPackageStartupMessages({
 })
 options(contrasts = c("contr.sum", "contr.poly"))
 emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
+
+# ---- OUTPUT FILE ------------------------------------------------------------
+OUT_TXT <- file.path(DATA_DIR, paste0("main_analysis_output",
+                     if (length(EXCLUDE)) paste0("_without_", paste(EXCLUDE, collapse = "_")) else "",
+                     if (BOTH_CONDITIONS) "_bothConditions" else "", ".txt"))
 
 # ---- DATA -------------------------------------------------------------------
 roi_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_ROI.csv")
@@ -67,6 +79,8 @@ prep <- function(d) {
                Subject_ID = factor(Subject_ID),
                Age_c      = Age_years - mean(Age_years[!duplicated(Subject_ID)], na.rm = TRUE))
 }
+sink(OUT_TXT, split = TRUE)          # everything printed is also saved to OUT_TXT
+on.exit(sink(), add = TRUE)
 roi <- read_csv(roi_file, show_col_types = FALSE) %>%
   prep() %>%
   mutate(ROI = factor(ROI, levels = c("Frontal", "FrontoCentral", "Temporal",
@@ -120,7 +134,7 @@ qqnorm(resid(m_exp)); qqline(resid(m_exp))
 par(mfrow = c(1, 1))
 
 # =============================================================================
-# 2. SENSITIVITY: electrode as random effect (18 ROI electrodes)
+# 2. SENSITIVITY: electrode as random effect (19 ROI electrodes)
 # =============================================================================
 ch_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL.csv")
 if (file.exists(ch_file)) {
@@ -177,8 +191,8 @@ print(cor.test(ssq_child$Exponent, ssq_child$SSQ_total))
 # 6. PERIODIC: alpha and beta peaks (FOOOF peak above the 1/f, ROI mean)
 #    Power = height above the aperiodic fit (log10 units). A ROI value is
 #    missing when no electrode in it had a peak in the band
-#    (alpha 8-13 Hz; beta 13-20 Hz = low beta, as in recent paediatric FOOOF studies;
-#     data are low-passed at 30 Hz). Re-run extract_aperiodic_EEG.py to get 13-20 Hz peaks.
+#    (theta 4-8, alpha 8-13, beta 13-30 Hz; peaks on narrow equipment lines
+#     are not used as band peaks).
 # =============================================================================
 if (all(c("Alpha_PW", "Alpha_CF", "Alpha_BW", "Beta_PW", "Beta_CF", "Beta_BW") %in% names(roi))) {
   cat("\n================ 6. PERIODIC: alpha and beta ================\n")
@@ -239,4 +253,5 @@ if (RUN_LEAVE_ONE_OUT) {
   cat(sprintf("Speech-in-noise CI slope p: %.3f - %.3f (significant in %d/%d)\n",
               min(loo[, 2]), max(loo[, 2]), sum(loo[, 2] < .05), nrow(loo)))
 }
-cat("\n[DONE]\n")
+cat("\n[DONE] output saved to", OUT_TXT, "\n")
+sink()
