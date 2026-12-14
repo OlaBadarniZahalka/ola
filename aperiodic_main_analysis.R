@@ -39,6 +39,10 @@
 #             7b. temporal ROI, electrode level: fit error as covariate; R2 >= .95;
 #                 without NH eyes-open recordings with heavy EMG
 #
+#  8. ROBUSTNESS: permutation test (group labels shuffled between children) and
+#             bootstrap (children resampled with replacement within group) of the
+#             CI - NH estimates of models 1 and 2 (overall, per condition, per ROI).
+#
 #  "B"    = unstandardized estimate (in exponent units, as printed by R).
 #  "beta" = standardized B = B / SD of the outcome (and, for behaviour, per 1 SD
 #           of the score), printed after each main result.
@@ -57,11 +61,17 @@ EXCLUDE         <- c("CI_9") # children excluded from all analyses
 EXCLUDE_RECORDINGS <- c()
 BOTH_CONDITIONS <- FALSE     # TRUE = keep only children with both conditions (sensitivity)
 RUN_LEAVE_ONE_OUT <- FALSE   # TRUE = robustness check (takes ~1 min)
+# Section 8: permutation + bootstrap of the group effects (as in Dakwar-Kawar et al. 2025,
+# NeuroImage: Clinical: 10,000 permutations, 2,000 bootstrap resamples).
+RUN_RESAMPLING <- TRUE       # ROI model: ~6 min
+N_PERM <- 10000; N_BOOT <- 2000
+RESAMPLE_ELECTRODE <- TRUE   # electrode model as well (slower model: fewer resamples, ~7 min)
+N_PERM_EL <- 1000; N_BOOT_EL <- 1000
 # Outlier values, defined a priori as in Dakwar-Kawar et al. (2024, Cereb Cortex
 # 34:bhae236): values beyond 2.5 SD of the group mean are removed before testing.
 # Screened within Group x Condition x ROI, separately for each measure; only the
 # flagged value is removed (set to NA), not the child.
-# Options: "SD2.5" (main), "SD2", "MAD2.5" (Leys et al. 2013),
+# Options: "SD2.5" (main), "SD3" (Dakwar-Kawar et al. 2025), "SD2", "MAD2.5" (Leys et al. 2013),
 #          "IQR1.5" (Tukey: below Q1 - 1.5 IQR or above Q3 + 1.5 IQR), "none".
 REMOVE_OUTLIERS <- "SD2.5"
 if (length(args) >= 2) REMOVE_OUTLIERS <- args[2]
@@ -80,6 +90,7 @@ emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
 outlier_score <- function(x, rule) {
   switch(rule,
     SD2.5  = (x - mean(x, na.rm = TRUE)) / sd(x, na.rm = TRUE) / 2.5,
+    SD3    = (x - mean(x, na.rm = TRUE)) / sd(x, na.rm = TRUE) / 3,
     SD2    = (x - mean(x, na.rm = TRUE)) / sd(x, na.rm = TRUE) / 2,
     MAD2.5 = (x - median(x, na.rm = TRUE)) / mad(x, na.rm = TRUE) / 2.5,
     IQR1.5 = {
@@ -375,6 +386,72 @@ if (exists("ch")) {
     emg_check(tcl, "Eyes closed + fit error as covariate", " + Fit_error", conds = FALSE),
     emg_check(tcl %>% filter(R_squared >= .95), "Eyes closed + R2 >= .95", conds = FALSE))
   print(emg_tab, row.names = FALSE)
+}
+
+# =============================================================================
+# 8. ROBUSTNESS: permutation test and bootstrap of the group effects
+#    Permutation: group labels shuffled between children (each child keeps all
+#    its rows and its age); p = (1 + #|perm| >= |observed|) / (1 + N_PERM).
+#    Bootstrap: children resampled with replacement within each group (a child
+#    drawn twice gets two IDs); 95% percentile CI of CI - NH.
+#    Outlier values were removed beforehand (same data as models 1 and 2).
+# =============================================================================
+resample_group <- function(model, d, n_perm, n_boot, label) {
+  f   <- formula(model)
+  ctl <- lmerControl(calc.derivs = FALSE)
+  L <- suppressMessages(rbind(pairs(emmeans(model, ~ Group), reverse = TRUE)@linfct,
+             pairs(emmeans(model, ~ Group | Condition), reverse = TRUE)@linfct,
+             pairs(emmeans(model, ~ Group | ROI), reverse = TRUE)@linfct))
+  rownames(L) <- c("Overall", paste("Condition", levels(d$Condition)), paste("ROI", levels(d$ROI)))
+  est <- function(dd) {
+    b <- tryCatch(fixef(lme4::lmer(f, data = dd, control = ctl)), error = function(e) NULL)
+    if (is.null(b) || length(b) != ncol(L)) return(rep(NA_real_, nrow(L)))
+    drop(L %*% b[colnames(L)])
+  }
+  obs <- drop(L %*% fixef(model)[colnames(L)])
+  kids <- d %>% distinct(Subject_ID, Group)
+  message(label, ": ", n_perm, " permutations ...")
+  pb <- txtProgressBar(max = n_perm, style = 3, file = stderr())
+  perm <- sapply(seq_len(n_perm), function(i) {
+    setTxtProgressBar(pb, i)
+    g <- setNames(sample(as.character(kids$Group)), kids$Subject_ID)
+    est(d %>% mutate(Group = factor(g[as.character(Subject_ID)], levels = levels(d$Group))))
+  }); close(pb)
+  message(label, ": ", n_boot, " bootstrap resamples ...")
+  by_grp <- split(as.character(kids$Subject_ID), kids$Group)
+  rows   <- split(seq_len(nrow(d)), as.character(d$Subject_ID))
+  pb <- txtProgressBar(max = n_boot, style = 3, file = stderr())
+  boot <- sapply(seq_len(n_boot), function(i) {
+    setTxtProgressBar(pb, i)
+    ids <- unlist(lapply(by_grp, function(x) sample(x, length(x), replace = TRUE)))
+    dd  <- do.call(rbind, lapply(seq_along(ids), function(k)
+      d[rows[[ids[k]]], ] %>% mutate(Subject_ID = paste0(ids[k], "_b", k))))
+    est(dd %>% mutate(Subject_ID = factor(Subject_ID)))
+  }); close(pb)
+  p_perm <- (1 + rowSums(abs(perm) >= abs(obs), na.rm = TRUE)) / (1 + rowSums(!is.na(perm)))
+  fam    <- sub(" .*", "", rownames(L))            # Holm within condition and within ROI tests
+  p_holm <- ave(p_perm, fam, FUN = function(p) p.adjust(p, "holm"))
+  data.frame(
+    contrast   = rownames(L),
+    estimate   = round(obs, 3),
+    p_perm     = signif(p_perm, 3),
+    p_perm_Holm = signif(p_holm, 3),
+    boot_low   = round(apply(boot, 1, quantile, .025, na.rm = TRUE), 3),
+    boot_high  = round(apply(boot, 1, quantile, .975, na.rm = TRUE), 3),
+    boot_same_sign_pct = round(100 * rowMeans(sign(boot) == sign(obs), na.rm = TRUE), 1),
+    row.names = NULL)
+}
+if (RUN_RESAMPLING) {
+  set.seed(2025)
+  cat("\n================ 8. ROBUSTNESS: permutation + bootstrap (CI - NH) ================\n")
+  cat(sprintf("8a. ROI model (%d permutations, %d bootstrap resamples):\n", N_PERM, N_BOOT))
+  print(resample_group(m_exp, roi, N_PERM, N_BOOT, "ROI model"), row.names = FALSE)
+  if (RESAMPLE_ELECTRODE && exists("m_el")) {
+    cat(sprintf("\n8b. Electrode model (%d permutations, %d bootstrap resamples):\n", N_PERM_EL, N_BOOT_EL))
+    print(resample_group(m_el, ch, N_PERM_EL, N_BOOT_EL, "Electrode model"), row.names = FALSE)
+  }
+  cat("p_perm: two-sided permutation p (Holm within the condition and within the ROI tests); boot_low/high: 95% bootstrap CI;",
+      "boot_same_sign_pct: % of resamples with the same sign as the estimate.\n")
 }
 
 # =============================================================================
