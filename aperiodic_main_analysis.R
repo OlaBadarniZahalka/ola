@@ -46,6 +46,11 @@ if (length(args) >= 1) DATA_DIR <- args[1]
 EXCLUDE         <- c("CI_9") # children excluded from all analyses
 BOTH_CONDITIONS <- FALSE     # TRUE = keep only children with both conditions (sensitivity)
 RUN_LEAVE_ONE_OUT <- FALSE   # TRUE = robustness check (takes ~1 min)
+# Outlier values (sensitivity): "none", "MAD2.5" (|x - median| > 2.5 MAD, Leys et al. 2013)
+# or "SD2" (|x - mean| > 2 SD), within Group x Condition x ROI, separately for each
+# measure. Only the flagged value is removed (set to NA), not the child.
+REMOVE_OUTLIERS <- "none"
+if (length(args) >= 2) REMOVE_OUTLIERS <- args[2]
 
 # ---- PACKAGES ---------------------------------------------------------------
 pkgs <- c("lme4", "lmerTest", "emmeans", "dplyr", "readr")
@@ -60,7 +65,9 @@ emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
 # ---- OUTPUT FILE ------------------------------------------------------------
 OUT_TXT <- file.path(DATA_DIR, paste0("main_analysis_output",
                      if (length(EXCLUDE)) paste0("_without_", paste(EXCLUDE, collapse = "_")) else "",
-                     if (BOTH_CONDITIONS) "_bothConditions" else "", ".txt"))
+                     if (BOTH_CONDITIONS) "_bothConditions" else "",
+                     if (REMOVE_OUTLIERS != "none") paste0("_no_outliers_", REMOVE_OUTLIERS) else "",
+                     ".txt"))
 
 # ---- DATA -------------------------------------------------------------------
 roi_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_ROI.csv")
@@ -86,6 +93,27 @@ roi <- read_csv(roi_file, show_col_types = FALSE) %>%
   mutate(ROI = factor(ROI, levels = c("Frontal", "FrontoCentral", "Temporal",
                                       "CentroParietal", "Occipital")))
 
+# ---- OUTLIER VALUES (optional) ----------------------------------------------
+DVS_ALL <- intersect(c("Exponent", "Offset", "Alpha_PW", "Alpha_CF", "Alpha_BW",
+                       "Beta_PW", "Beta_CF", "Beta_BW"), names(roi))
+if (REMOVE_OUTLIERS != "none") {
+  n_out <- c()
+  for (v in DVS_ALL) {
+    z <- roi %>% group_by(Group, Condition, ROI) %>%
+      mutate(z = if (REMOVE_OUTLIERS == "SD2")
+                   (.data[[v]] - mean(.data[[v]], na.rm = TRUE)) / sd(.data[[v]], na.rm = TRUE)
+                 else (.data[[v]] - median(.data[[v]], na.rm = TRUE)) / mad(.data[[v]], na.rm = TRUE)) %>%
+      ungroup() %>% pull(z)
+    out <- !is.na(z) & abs(z) > ifelse(REMOVE_OUTLIERS == "SD2", 2, 2.5)
+    n_out[v] <- sum(out)
+    roi[[v]][out] <- NA
+  }
+  cat("Outlier values removed (", REMOVE_OUTLIERS, ", per measure):\n", sep = "")
+  print(n_out)
+}
+roi_all <- roi                                  # all rows (offset and periodic sections)
+roi     <- roi %>% filter(!is.na(Exponent))     # exponent sections
+
 cat("Children: CI =", n_distinct(roi$Subject_ID[roi$Group == "CI"]),
     " NH =", n_distinct(roi$Subject_ID[roi$Group == "NH"]), "\n")
 cat("Excluded:", paste(EXCLUDE, collapse = ", "),
@@ -95,7 +123,8 @@ cat("Excluded:", paste(EXCLUDE, collapse = ", "),
 # 1. GROUP MODEL
 # =============================================================================
 m_exp <- lmer(Exponent ~ Group * Condition * ROI + Age_c + (1 | Subject_ID), data = roi)
-m_off <- lmer(Offset   ~ Group * Condition * ROI + Age_c + (1 | Subject_ID), data = roi)
+m_off <- lmer(Offset   ~ Group * Condition * ROI + Age_c + (1 | Subject_ID),
+              data = roi_all %>% filter(!is.na(Offset)))
 
 cat("\n================ 1. EXPONENT (main) ================\n")
 print(anova(m_exp, type = 3, ddf = "Satterthwaite"))
@@ -143,6 +172,7 @@ if (file.exists(ch_file)) {
   m_el <- lmer(Exponent ~ Group * Condition + Age_c + (1 | Subject_ID) +
                  (1 | Subject_ID:Condition) + (1 | Channel) + (1 | Subject_ID:Channel), data = ch)
   cat("\n================ 2. SENSITIVITY: electrode random ================\n")
+  if (REMOVE_OUTLIERS != "none") cat("(electrode level: ROI outlier rule not applied)\n")
   print(anova(m_el, type = 3, ddf = "Satterthwaite"))
   print(summary(pairs(emmeans(m_el, ~ Group), reverse = TRUE), infer = TRUE))
 }
@@ -197,7 +227,7 @@ print(cor.test(ssq_child$Exponent, ssq_child$SSQ_total))
 if (all(c("Alpha_PW", "Alpha_CF", "Alpha_BW", "Beta_PW", "Beta_CF", "Beta_BW") %in% names(roi))) {
   cat("\n================ 6. PERIODIC: alpha and beta ================\n")
   cat("% child x condition x ROI with a peak:\n")
-  print(roi %>% group_by(Group, Condition) %>%
+  print(roi_all %>% group_by(Group, Condition) %>%
           summarise(alpha = round(100 * mean(!is.na(Alpha_PW))),
                     beta  = round(100 * mean(!is.na(Beta_PW))), .groups = "drop"))
   per <- c(Alpha_power = "Alpha_PW", Alpha_frequency = "Alpha_CF", Alpha_bandwidth = "Alpha_BW",
@@ -205,7 +235,7 @@ if (all(c("Alpha_PW", "Alpha_CF", "Alpha_BW", "Beta_PW", "Beta_CF", "Beta_BW") %
   p_per <- c()
   for (nm in names(per)) {
     v <- per[[nm]]
-    d <- roi %>% filter(!is.na(.data[[v]]))
+    d <- roi_all %>% filter(!is.na(.data[[v]]))
     m <- lmer(as.formula(paste(v, "~ Group * Condition * ROI + Age_c + (1 | Subject_ID)")), data = d)
     a <- anova(m, type = 3, ddf = "Satterthwaite")
     cat("\n----", nm, "----\n"); print(a)
