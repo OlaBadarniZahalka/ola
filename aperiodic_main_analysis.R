@@ -1,9 +1,8 @@
 # =============================================================================
 #  aperiodic_main_analysis.R   -  preferred models, one self-contained script
 #
-#  Input : APERIODIC_ALL_DATA_ROI.csv      (one row per child x condition x ROI)
-#          APERIODIC_ALL_DATA_CHANNEL.csv  (one row per child x condition x electrode;
-#                                           only for the sensitivity model)
+#  Input : ROI_NAME     (one row per child x condition x ROI), e.g. APERIODIC_ALL_DATA_ROI_1.csv
+#          CH_NAME      (one row per child x condition x electrode), e.g. APERIODIC_ALL_DATA_CHANNEL_2.csv
 #  Put both files in DATA_DIR, open this script in RStudio and press "Source"
 #  (Ctrl+Shift+S). Always run from the top: later sections use the data
 #  loaded at the start. If you run one section alone, run "SETTINGS",
@@ -31,10 +30,14 @@
 #             Speech in noise and working memory; FDR across the 2 outcomes.
 #  4. SSQ-12 total (CI only, eyes closed)
 #             Exponent ~ SSQ_z + ROI + Age + (1 | child)
-#  6. PERIODIC (alpha, beta peaks from FOOOF, i.e. above the 1/f)
+#  6. PERIODIC (theta, alpha, beta peaks from FOOOF, i.e. above the 1/f)
 #             Peak ~ Group * Condition * ROI + Age + (1 | child)
-#             alpha and beta: power, centre frequency, bandwidth; FDR across the 6.
+#             power, centre frequency, bandwidth per band; FDR across the 9.
 #             + check: exponent group effect with alpha and beta power as covariates
+#  7. SENSITIVITY: muscle activity (EMG)
+#             7a. eyes closed only (ROI level and electrode level)
+#             7b. temporal ROI, electrode level: fit error as covariate; R2 >= .95;
+#                 without NH eyes-open recordings with heavy EMG
 #
 #  "B"    = unstandardized estimate (in exponent units, as printed by R).
 #  "beta" = standardized B = B / SD of the outcome (and, for behaviour, per 1 SD
@@ -43,6 +46,10 @@
 
 # ---- SETTINGS ---------------------------------------------------------------
 DATA_DIR        <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis/FOOOF_ADJeye_ICL"
+ROI_NAME        <- "APERIODIC_ALL_DATA_ROI_1.csv"        # file names inside DATA_DIR
+CH_NAME         <- "APERIODIC_ALL_DATA_CHANNEL_2.csv"
+# NH eyes-open recordings with heavy residual EMG in temporal channels (section 7b)
+EMG_NH_OPEN     <- c("NH_15", "NH_16", "NH_19", "NH_21", "NH_22", "NH_29", "NH_32")
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) >= 1) DATA_DIR <- args[1]
 EXCLUDE         <- c("CI_9") # children excluded from all analyses
@@ -74,10 +81,10 @@ OUT_TXT <- file.path(DATA_DIR, paste0("main_analysis_output",
                      ".txt"))
 
 # ---- DATA -------------------------------------------------------------------
-roi_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_ROI.csv")
+roi_file <- file.path(DATA_DIR, ROI_NAME)
 if (!file.exists(roi_file)) {
-  message("APERIODIC_ALL_DATA_ROI.csv not found in ", DATA_DIR,
-          "\n-> a window opens: select APERIODIC_ALL_DATA_ROI.csv (e.g. in Downloads)")
+  message(ROI_NAME, " not found in ", DATA_DIR,
+          "\n-> a window opens: select the ROI file (NOT the CHANNEL file)")
   roi_file <- file.choose()
   DATA_DIR <- dirname(roi_file)            # the channel file is looked for in the same folder
   message("Using folder: ", DATA_DIR)
@@ -92,13 +99,15 @@ prep <- function(d) {
 }
 sink(OUT_TXT, split = TRUE)          # everything printed is also saved to OUT_TXT
 on.exit(sink(), add = TRUE)
+if ("Channel" %in% names(read_csv(roi_file, n_max = 0, show_col_types = FALSE)))
+  stop("You selected the CHANNEL file. Select the ROI file: ", roi_file)
 roi <- read_csv(roi_file, show_col_types = FALSE) %>%
   prep() %>%
   mutate(ROI = factor(ROI, levels = c("Frontal", "FrontoCentral", "Temporal",
                                       "CentroParietal", "Occipital")))
 
 # ---- OUTLIER VALUES (optional) ----------------------------------------------
-DVS_ALL <- intersect(c("Exponent", "Offset", "Alpha_PW", "Alpha_CF", "Alpha_BW",
+DVS_ALL <- intersect(c("Exponent", "Offset", "Theta_PW", "Theta_CF", "Theta_BW", "Alpha_PW", "Alpha_CF", "Alpha_BW",
                        "Beta_PW", "Beta_CF", "Beta_BW"), names(roi))
 if (REMOVE_OUTLIERS != "none") {
   cut <- c(SD2.5 = 2.5, SD2 = 2, MAD2.5 = 2.5)[[REMOVE_OUTLIERS]]
@@ -123,6 +132,7 @@ if (REMOVE_OUTLIERS != "none") {
 roi_all <- roi                                  # all rows (offset and periodic sections)
 roi     <- roi %>% filter(!is.na(Exponent))     # exponent sections
 
+cat("ROI file:", basename(roi_file), "\n")
 cat("Children: CI =", n_distinct(roi$Subject_ID[roi$Group == "CI"]),
     " NH =", n_distinct(roi$Subject_ID[roi$Group == "NH"]), "\n")
 cat("Excluded:", paste(EXCLUDE, collapse = ", "),
@@ -178,7 +188,8 @@ par(mfrow = c(1, 1))
 #               + (1 | electrode) + (1 | child:electrode)
 #    Outlier values: same rule as above, within Group x Condition x electrode.
 # =============================================================================
-ch_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL.csv")
+ch_file <- file.path(DATA_DIR, CH_NAME)
+cat("\nChannel file:", basename(ch_file), if (!file.exists(ch_file)) "(NOT FOUND - sections 2 and 7 skipped)", "\n")
 if (file.exists(ch_file)) {
   ch <- read_csv(ch_file, show_col_types = FALSE) %>% filter(!is.na(ROI), !is.na(Exponent)) %>%
     prep() %>%
@@ -253,19 +264,21 @@ print(summary(m_ssq)$coefficients["SSQ_z", , drop = FALSE])
 print(cor.test(ssq_child$Exponent, ssq_child$SSQ_total))
 
 # =============================================================================
-# 6. PERIODIC: alpha and beta peaks (FOOOF peak above the 1/f, ROI mean)
+# 6. PERIODIC: theta, alpha and beta peaks (FOOOF peak above the 1/f, ROI mean)
 #    Power = height above the aperiodic fit (log10 units). A ROI value is
 #    missing when no electrode in it had a peak in the band
 #    (theta 4-8, alpha 8-13, beta 13-30 Hz; peaks on narrow equipment lines
 #     are not used as band peaks).
 # =============================================================================
 if (all(c("Alpha_PW", "Alpha_CF", "Alpha_BW", "Beta_PW", "Beta_CF", "Beta_BW") %in% names(roi))) {
-  cat("\n================ 6. PERIODIC: alpha and beta ================\n")
+  cat("\n================ 6. PERIODIC: theta, alpha and beta ================\n")
   cat("% child x condition x ROI with a peak:\n")
   print(roi_all %>% group_by(Group, Condition) %>%
-          summarise(alpha = round(100 * mean(!is.na(Alpha_PW))),
+          summarise(theta = round(100 * mean(!is.na(Theta_PW))),
+                    alpha = round(100 * mean(!is.na(Alpha_PW))),
                     beta  = round(100 * mean(!is.na(Beta_PW))), .groups = "drop"))
-  per <- c(Alpha_power = "Alpha_PW", Alpha_frequency = "Alpha_CF", Alpha_bandwidth = "Alpha_BW",
+  per <- c(Theta_power = "Theta_PW", Theta_frequency = "Theta_CF", Theta_bandwidth = "Theta_BW",
+           Alpha_power = "Alpha_PW", Alpha_frequency = "Alpha_CF", Alpha_bandwidth = "Alpha_BW",
            Beta_power  = "Beta_PW",  Beta_frequency  = "Beta_CF",  Beta_bandwidth  = "Beta_BW")
   p_per <- c()
   for (nm in names(per)) {
@@ -281,7 +294,7 @@ if (all(c("Alpha_PW", "Alpha_CF", "Alpha_BW", "Beta_PW", "Beta_CF", "Beta_BW") %
                   by = NULL, adjust = "holm", infer = TRUE))
     p_per[nm] <- a["Group", "Pr(>F)"]
   }
-  cat("\nGroup effect, FDR across the 6 periodic measures:\n")
+  cat("\nGroup effect, FDR across the", length(p_per), "periodic measures:\n")
   print(data.frame(p = signif(p_per, 3), p_FDR = signif(p.adjust(p_per, "BH"), 3)))
 
   # Does the exponent group effect hold when alpha and beta power are controlled?
@@ -295,6 +308,60 @@ if (all(c("Alpha_PW", "Alpha_CF", "Alpha_BW", "Beta_PW", "Beta_CF", "Beta_BW") %
 } else {
   cat("\n[6. PERIODIC skipped: the ROI file has no Alpha_PW / Beta_PW columns -",
       "use the new APERIODIC_ALL_DATA_ROI.csv]\n")
+}
+
+# =============================================================================
+# 7. SENSITIVITY: muscle activity (EMG)
+#    EMG flattens the spectrum (lower exponent) and lowers the FOOOF fit quality.
+#    In this sample the temporal fit is poorer in NH (eyes open), so these checks
+#    test whether the temporal group difference survives when EMG is minimised.
+# =============================================================================
+cat("\n================ 7. SENSITIVITY: muscle activity (EMG) ================\n")
+cat("\n---- 7a. Eyes closed only, ROI level: Exponent ~ Group * ROI + Age + (1 | child) ----\n")
+m_ec <- lmer(Exponent ~ Group * ROI + Age_c + (1 | Subject_ID), data = roi %>% filter(Condition == "closed"))
+print(anova(m_ec, type = 3, ddf = "Satterthwaite"))
+print(summary(pairs(emmeans(m_ec, ~ Group), reverse = TRUE), infer = TRUE))
+print(summary(pairs(emmeans(m_ec, ~ Group | ROI), reverse = TRUE), by = NULL, adjust = "holm"))
+
+if (exists("ch")) {
+  cat("\n---- 7a. Eyes closed only, electrode level: Exponent ~ Group * ROI + Age + (1 | child) + (1 | electrode) ----\n")
+  m_ec_el <- lmer(Exponent ~ Group * ROI + Age_c + (1 | Subject_ID) + (1 | Channel),
+                  data = ch %>% filter(Condition == "closed"))
+  print(anova(m_ec_el, type = 3, ddf = "Satterthwaite"))
+  print(summary(pairs(emmeans(m_ec_el, ~ Group), reverse = TRUE), infer = TRUE))
+  print(summary(pairs(emmeans(m_ec_el, ~ Group | ROI), reverse = TRUE), by = NULL, adjust = "holm"))
+
+  cat("\n---- 7b. Temporal ROI, electrode level (FT7, T7, FT8, T8) ----\n")
+  tmp <- ch %>% filter(ROI == "Temporal")
+  cat("Fit quality in temporal electrodes (mean):\n")
+  print(tmp %>% group_by(Group, Condition) %>%
+          summarise(R2 = round(mean(R_squared), 3), Fit_error = round(mean(Fit_error), 3),
+                    Exponent = round(mean(Exponent), 3), .groups = "drop") %>% as.data.frame(),
+        row.names = FALSE)
+  emg_check <- function(d, label, covar = "", conds = TRUE) {
+    fx <- if (conds) "Exponent ~ Group * Condition + Age_c" else "Exponent ~ Group + Age_c"
+    rn <- if (conds) " + (1 | Subject_ID) + (1 | Subject_ID:Condition) + (1 | Channel)"
+          else " + (1 | Subject_ID) + (1 | Channel)"
+    m <- suppressMessages(lmer(as.formula(paste0(fx, covar, rn)), data = droplevels(d)))
+    e <- summary(pairs(emmeans(m, ~ Group), reverse = TRUE), infer = TRUE)
+    data.frame(check = label, CI_minus_NH = round(e$estimate, 3),
+               lower = round(e$lower.CL, 3), upper = round(e$upper.CL, 3), p = signif(e$p.value, 2),
+               n_NH = n_distinct(d$Subject_ID[d$Group == "NH"]),
+               n_CI = n_distinct(d$Subject_ID[d$Group == "CI"]))
+  }
+  no_emg <- tmp %>% filter(!(Subject_ID %in% EMG_NH_OPEN & Condition == "open"))
+  tcl    <- tmp %>% filter(Condition == "closed")
+  emg_tab <- rbind(
+    emg_check(tmp, "Both conditions, all values"),
+    emg_check(tmp, "+ fit error as covariate", " + Fit_error"),
+    emg_check(tmp %>% filter(R_squared >= .95), "Only electrodes with R2 >= .95"),
+    emg_check(no_emg, "Without NH eyes-open heavy-EMG recordings"),
+    emg_check(no_emg %>% filter(R_squared >= .95), "Without heavy EMG + R2 >= .95"),
+    emg_check(no_emg %>% filter(R_squared >= .95), "Without heavy EMG + R2 >= .95 + fit error", " + Fit_error"),
+    emg_check(tcl, "Eyes closed only", conds = FALSE),
+    emg_check(tcl, "Eyes closed + fit error as covariate", " + Fit_error", conds = FALSE),
+    emg_check(tcl %>% filter(R_squared >= .95), "Eyes closed + R2 >= .95", conds = FALSE))
+  print(emg_tab, row.names = FALSE)
 }
 
 # =============================================================================
