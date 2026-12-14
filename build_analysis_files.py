@@ -85,7 +85,11 @@ def main(fooof_dir, covariates):
     roi["ROI"] = pd.Categorical(roi["ROI"], ROI_ORDER, ordered=True)
     roi = roi.merge(cov, on="Subject_ID", how="left")
     roi["Both_conditions"] = roi["Subject_ID"].isin(both)
-    roi = roi.sort_values(["Group", "Subject_ID", "Condition", "ROI"])
+    # numeric order (CI_1, CI_2, ... CI_10), not text order (CI_1, CI_10, CI_11, ...)
+    roi["_n"] = roi["Subject_ID"].str.split("_").str[1].astype(int)
+    roi = roi.sort_values(["Group", "_n", "Condition", "ROI"]).drop(columns="_n")
+    out_ch["_n"] = out_ch["Subject_ID"].str.split("_").str[1].astype(int)
+    out_ch = out_ch.sort_values(["Group", "_n", "Condition"], kind="stable").drop(columns="_n")
 
     for df, name in ((roi, "APERIODIC_ALL_DATA_ROI.csv"),
                      (out_ch, "APERIODIC_ALL_DATA_CHANNEL.csv")):
