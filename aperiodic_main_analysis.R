@@ -43,7 +43,7 @@
 DATA_DIR        <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis/FOOOF_ADJeye_ICL"
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) >= 1) DATA_DIR <- args[1]
-EXCLUDE         <- c()       # e.g. c("CI_9") for a sensitivity analysis
+EXCLUDE         <- c("CI_9") # children excluded from all analyses
 BOTH_CONDITIONS <- FALSE     # TRUE = keep only children with both conditions (sensitivity)
 RUN_LEAVE_ONE_OUT <- FALSE   # TRUE = robustness check (takes ~1 min)
 
