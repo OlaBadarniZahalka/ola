@@ -18,7 +18,23 @@ for (p in c("ggplot2", "dplyr", "readr"))
   if (!requireNamespace(p, quietly = TRUE)) install.packages(p)
 suppressPackageStartupMessages({ library(ggplot2); library(dplyr); library(readr) })
 
-d <- read_csv(file.path(DATA_DIR, ROI_NAME), show_col_types = FALSE) %>%
+# Find the ROI file: exact name, else the newest APERIODIC_ALL_DATA_ROI*.csv, else ask
+roi_file <- file.path(DATA_DIR, ROI_NAME)
+if (!file.exists(roi_file)) {
+  f <- list.files(DATA_DIR, pattern = "^APERIODIC_ALL_DATA_ROI.*\\.csv$", full.names = TRUE)
+  roi_file <- if (length(f)) f[which.max(file.mtime(f))] else NA_character_
+}
+if (is.na(roi_file)) {
+  message(ROI_NAME, " not found in ", DATA_DIR, " -> select the ROI file (NOT the CHANNEL file)")
+  roi_file <- file.choose(); DATA_DIR <- dirname(roi_file)
+}
+cat("ROI file:", roi_file, "\n")
+raw <- read_csv(roi_file, show_col_types = FALSE)
+if ("Channel" %in% names(raw)) stop("This is the CHANNEL file. Select the ROI file.")
+miss <- setdiff(c("Subject_ID", "Group", "Condition", "ROI", "Exponent", "Age_years", SCORE), names(raw))
+if (length(miss)) stop("Missing columns in the ROI file: ", paste(miss, collapse = ", "))
+
+d <- raw %>%
   filter(!Subject_ID %in% EXCLUDE, ROI == "Temporal") %>%
   group_by(Subject_ID, Group, Condition) %>%
   summarise(Exponent = mean(Exponent, na.rm = TRUE), S = first(.data[[SCORE]]),
