@@ -53,6 +53,8 @@ EMG_NH_OPEN     <- c("NH_15", "NH_16", "NH_19", "NH_21", "NH_22", "NH_29", "NH_3
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) >= 1) DATA_DIR <- args[1]
 EXCLUDE         <- c("CI_9") # children excluded from all analyses
+# Single recordings excluded ("child:condition"), e.g. c("NH_15:open", "NH_16:open")
+EXCLUDE_RECORDINGS <- c()
 BOTH_CONDITIONS <- FALSE     # TRUE = keep only children with both conditions (sensitivity)
 RUN_LEAVE_ONE_OUT <- FALSE   # TRUE = robustness check (takes ~1 min)
 # Outlier values, defined a priori as in Dakwar-Kawar et al. (2024, Cereb Cortex
@@ -89,6 +91,7 @@ outlier_score <- function(x, rule) {
 # ---- OUTPUT FILE ------------------------------------------------------------
 OUT_TXT <- file.path(DATA_DIR, paste0("main_analysis_output",
                      if (length(EXCLUDE)) paste0("_without_", paste(EXCLUDE, collapse = "_")) else "",
+                     if (length(EXCLUDE_RECORDINGS)) paste0("_without_", paste(sub(":", "-", EXCLUDE_RECORDINGS), collapse = "_")) else "",
                      if (BOTH_CONDITIONS) "_bothConditions" else "",
                      if (REMOVE_OUTLIERS != "none") paste0("_no_outliers_", REMOVE_OUTLIERS) else "",
                      ".txt"))
@@ -103,7 +106,8 @@ if (!file.exists(roi_file)) {
   message("Using folder: ", DATA_DIR)
 }
 prep <- function(d) {
-  d <- d %>% filter(!Subject_ID %in% EXCLUDE)
+  d <- d %>% filter(!Subject_ID %in% EXCLUDE,
+                    !paste(Subject_ID, Condition, sep = ":") %in% EXCLUDE_RECORDINGS)
   if (BOTH_CONDITIONS) d <- d %>% filter(Both_conditions)
   d %>% mutate(Group      = factor(Group, levels = c("NH", "CI")),
                Condition  = factor(Condition, levels = c("closed", "open")),
@@ -145,7 +149,7 @@ roi     <- roi %>% filter(!is.na(Exponent))     # exponent sections
 cat("ROI file:", basename(roi_file), "\n")
 cat("Children: CI =", n_distinct(roi$Subject_ID[roi$Group == "CI"]),
     " NH =", n_distinct(roi$Subject_ID[roi$Group == "NH"]), "\n")
-cat("Excluded:", paste(EXCLUDE, collapse = ", "),
+cat("Excluded:", paste(c(EXCLUDE, EXCLUDE_RECORDINGS), collapse = ", "),
     if (BOTH_CONDITIONS) "+ children without both conditions" else "", "\n")
 
 # =============================================================================
