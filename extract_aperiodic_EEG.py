@@ -85,14 +85,14 @@ NO_RECORDING = {("CI", "open", 1), ("CI", "open", 10)}
 EXCLUDE = {
     ("CI", "closed", 6):  "low-pass at ~30 Hz in the recording (spectrum cliff)",
     ("CI", "closed", 22): "only 60 s of clean data",
+    ("CI", "open", 16):   "EO file identical to EC file (duplicate recording); EC kept",
 }
 MIN_SECONDS = 60          # recordings with less clean data are excluded too
 
 # Recordings kept, but marked for sensitivity analyses
 SENSITIVITY = {
     ("CI", "open", 5):    "only 80 s of clean data",
-    ("CI", "open", 16):   "EO file identical to EC file (duplicate recording)",
-    ("CI", "closed", 16): "EO file identical to EC file (duplicate recording)",
+    ("CI", "closed", 16): "EO file was identical to this EC file; EO dropped",
 }
 
 OUTPUT_FILE = "ALL_PATIENTS_APERIODIC_DATA_PAPER_ALIGNED.csv"

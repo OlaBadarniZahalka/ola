@@ -32,6 +32,11 @@ BASE_DIR = r"C:\Users\A\Dropbox\OlaEEG\eeganalysis"
 FOOOF_DIR = os.path.join(BASE_DIR, "FOOOF_ADJeye_ICL")
 COVARIATES = os.path.join(BASE_DIR, "APERIODIC_ALL_DATA_ROI.csv")
 
+# Recordings dropped here (in addition to the exclusions already set in QC_ok)
+DROP = {
+    ("CI", "open", 16): "EO file identical to EC file (duplicate); EC kept",
+}
+
 ROI_ORDER = ["Frontal", "FrontoCentral", "Temporal", "CentroParietal", "Occipital"]
 PEAKS = [f"{b}_{p}" for b in ("Theta", "Alpha", "Beta") for p in ("CF", "PW", "BW")]
 CHILD_COLS = ["Age_years", "SpeechInNoise_MELE", "DigitSpan", "DigitForward",
@@ -46,6 +51,10 @@ def main(fooof_dir, covariates):
     ch["QC_ok"] = ch["QC_ok"].astype(str).str.upper() == "TRUE"
     ch["Subject_ID"] = ch["Group"] + "_" + ch["Subject"].astype(str)
     ch["ROI"] = ch["ROI"].fillna("")
+    for (grp, cond, sid), why in DROP.items():
+        m = (ch["Group"] == grp) & (ch["Condition"] == cond) & (ch["Subject"] == sid)
+        ch.loc[m, "QC_ok"] = False
+        print(f"[DROP] {grp} {cond} {sid}: {why} ({int(m.sum())} rows)")
 
     cov = pd.read_csv(covariates)
     cov = cov[["Subject_ID"] + [c for c in CHILD_COLS if c in cov.columns]] \
