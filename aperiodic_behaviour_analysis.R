@@ -24,6 +24,8 @@ suppressPackageStartupMessages({
 DATA_DIR     <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis/FOOOF_ADJeye_ICL"
 EXCLUDE      <- c("CI_9")      # set to c() to keep CI_9
 OUTLIER_SD   <- 2.5            # a priori, as in Dakwar-Kawar et al. (2024)
+ROI_NAME     <- "APERIODIC_ALL_DATA_ROI_1.csv"       # file names inside DATA_DIR
+CH_NAME      <- "APERIODIC_ALL_DATA_CHANNEL_2.csv"
 MEASURES <- c("SpeechInNoise_MELE", "DigitSpan", "DigitForward", "DigitBackward",
               "Vocabulary", "BlockDesign", "EstimatedIQ", "SSQ_total", "SIFTER_total")
 
@@ -34,13 +36,15 @@ find_file <- function(dir, stem) {
   if (length(f) == 0) return(NA_character_)
   f[which.max(file.mtime(f))]
 }
-roi_file <- find_file(DATA_DIR, "APERIODIC_ALL_DATA_ROI")
+roi_file <- file.path(DATA_DIR, ROI_NAME)
+if (!file.exists(roi_file)) roi_file <- find_file(DATA_DIR, "APERIODIC_ALL_DATA_ROI")
 if (is.na(roi_file)) {
   message("APERIODIC_ALL_DATA_ROI.csv not found -> select the ROI file (not the CHANNEL file)")
   roi_file <- file.choose(); DATA_DIR <- dirname(roi_file)
 }
-ch_file <- find_file(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL")
-if (is.na(ch_file)) ch_file <- file.path(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL.csv")
+ch_file <- file.path(DATA_DIR, CH_NAME)
+if (!file.exists(ch_file)) ch_file <- find_file(DATA_DIR, "APERIODIC_ALL_DATA_CHANNEL")
+if (is.na(ch_file)) ch_file <- file.path(DATA_DIR, CH_NAME)
 
 # Guard against picking the wrong file
 hdr <- names(read_csv(roi_file, n_max = 0, show_col_types = FALSE))
