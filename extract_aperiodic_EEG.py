@@ -443,7 +443,8 @@ def use_ci_auto_files():
 
 def main(base_dir, aperiodic_mode, ci_auto=False):
     out_dir = os.path.join(base_dir, OUT_SUBDIR + ("" if aperiodic_mode == "fixed" else "_knee")
-                           + ("_CIauto" if ci_auto else ""))
+                           + ("_CIauto" if ci_auto else "")
+                           + ("" if FREQ_RANGE == [1, 40] else f"_{FREQ_RANGE[0]:g}-{FREQ_RANGE[1]:g}Hz"))
     qc_dir = os.path.join(out_dir, "FOOOF_QC")
     os.makedirs(qc_dir, exist_ok=True)
     settings = dict(FOOOF_SETTINGS, aperiodic_mode=aperiodic_mode)
@@ -556,7 +557,12 @@ if __name__ == "__main__":
     ap.add_argument("--ci-auto", action="store_true",
                     help="sensitivity: CI files without the manual implant-IC review "
                          "(_ADJeye_ICL, like NH); written to FOOOF_ADJeye_ICL_CIauto")
+    ap.add_argument("--freq-range", nargs=2, type=float, metavar=("LOW", "HIGH"),
+                    help="sensitivity: fit range in Hz, e.g. --freq-range 1 25 to stay below "
+                         "the main EMG band; written to FOOOF_ADJeye_ICL_1-25Hz")
     args = ap.parse_args()
+    if args.freq_range:
+        FREQ_RANGE[:] = args.freq_range
     if args.ci_auto:
         use_ci_auto_files()
     if args.psd_only:
