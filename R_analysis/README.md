@@ -23,6 +23,7 @@
 ## הסקריפטים לפי הסדר
 | # | סקריפט | מה עושה | פלט |
 |---|---|---|---|
+| – | `LMM_models.R` | רק מודלי ה-LMM של המאמר בגרסה קצרה (exponent, offset, אלקטרודה, פריודי, התנהגות). אותם מודלים כמו ב-01 | `LMM_models_output.txt` |
 | 01 | `01_main_analysis.R` | המודל הראשי (Exponent/Offset ~ Group×Condition×ROI + Age), רמת אלקטרודה, מדדים פריודיים (theta/alpha/beta) ו-FDR, בדיקות EMG (7a–7c), permutation + bootstrap (סעיף 8). ~15 דקות | `main_analysis_output_without_CI_9_no_outliers_SD2.5.txt` |
 | 02 | `02_behaviour_analysis.R` | קשר exponent–התנהגות (MELE, DigitSpan) בתוך קבוצה ובכל המדגם | `behaviour_analysis_output*.txt` |
 | 03 | `03_midline_analysis.R` | מודל על Fz/Cz/Pz/Oz | `midline_analysis_output*.txt` |
