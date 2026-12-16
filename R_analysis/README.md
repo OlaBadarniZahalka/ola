@@ -31,6 +31,7 @@
 | 05 | `05_bayes_factors.R` | Bayes factors להבדל בין הקבוצות ולקשרים התנהגותיים | `bayes_factors_output.txt` |
 | 06 | `06_IC_removal_comparison.R` | מספר הרכיבים שהוסרו ושניות נתונים נקיים לפי קבוצה + בדיקה שהם לא מסבירים את האפקט | `IC_removal_comparison_output.txt` |
 | 07 | `07_range_check_1-30Hz.R` | השוואת התאמת FOOOF 1–30 Hz מול 1–40 Hz (בדיקת EMG) | `range_check_output.txt` |
+| 08 | `08_CIauto_check.R` | CI בלי הסרה ידנית של רכיבי שתל מול NH (דורש `python extract_aperiodic_EEG.py --ci-auto`) | `CIauto_check_output.txt` |
 
 ## הגדרות עיקריות (בראש 01)
 - `EXCLUDE <- c("CI_9")` – ילד שהוצא מכל הניתוחים.
