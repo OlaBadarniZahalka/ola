@@ -12,7 +12,7 @@ steps <- c("01_main_analysis.R",          # group models, electrode level, perio
            "05_bayes_factors.R",          # Bayes factors
            "06_IC_removal_comparison.R",  # removed ICs per group + covariate check
            "07_range_check_1-30Hz.R",     # FOOOF 1-30 Hz vs 1-40 Hz (needs FOOOF_ADJeye_ICL_1-30Hz)
-           "08_CIauto_check.R")           # CI without manual implant-IC removal (needs FOOOF_ADJeye_ICL_CIauto)
+           "08_check_CI_noManualIC.R")           # CI without manual implant-IC removal (needs FOOOF_CI_noManualIC)
 for (s in steps) {
   cat("\n\n######## ", s, " ########\n")
   t0 <- Sys.time()

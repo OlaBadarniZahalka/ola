@@ -1,5 +1,7 @@
 """
-extract_aperiodic_EEG_CIauto.py  (copy that always runs --ci-auto)
+extract_aperiodic_EEG_CI_noManualIC.py
+  CHECK COPY: CI files WITHOUT the manual implant-IC removal (_ADJeye_ICL),
+  NH files as in the main run. Output -> FOOOF_CI_noManualIC
 ========================
 Aperiodic (1/f) + periodic (peak) parameterization of resting-state EEG with
 FOOOF, for CI and NH children, eyes CLOSED and eyes OPEN.
@@ -63,7 +65,7 @@ warnings.showwarning = _show
 # 1. PATHS AND SUBJECTS
 # =============================================================================
 BASE_DIR = r"C:\Users\A\Dropbox\OlaEEG\eeganalysis"
-OUT_SUBDIR = "FOOOF_ADJeye_ICL"
+OUT_SUBDIR = "FOOOF_CI_noManualIC"   # check copy (main run: FOOOF_ADJeye_ICL)
 
 # (group, condition): (folder, file name; {id} = subject number)
 DATASETS = {
@@ -443,7 +445,7 @@ def use_ci_auto_files():
 
 def main(base_dir, aperiodic_mode, ci_auto=False):
     out_dir = os.path.join(base_dir, OUT_SUBDIR + ("" if aperiodic_mode == "fixed" else "_knee")
-                           + ("_CIauto" if ci_auto else "")
+                           
                            + ("" if FREQ_RANGE == [1, 40] else f"_{FREQ_RANGE[0]:g}-{FREQ_RANGE[1]:g}Hz"))
     qc_dir = os.path.join(out_dir, "FOOOF_QC")
     os.makedirs(qc_dir, exist_ok=True)
@@ -556,7 +558,7 @@ if __name__ == "__main__":
                     help="only save the power spectra (ALL_PATIENTS_PSD.csv), no FOOOF")
     ap.add_argument("--ci-auto", action="store_true",
                     help="sensitivity: CI files without the manual implant-IC review "
-                         "(_ADJeye_ICL, like NH); written to FOOOF_ADJeye_ICL_CIauto")
+                         "(_ADJeye_ICL, like NH); always on in this copy")
     ap.add_argument("--freq-range", nargs=2, type=float, metavar=("LOW", "HIGH"),
                     help="sensitivity: fit range in Hz, e.g. --freq-range 1 25 to stay below "
                          "the main EMG band; written to FOOOF_ADJeye_ICL_1-25Hz")

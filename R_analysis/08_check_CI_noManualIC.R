@@ -1,5 +1,5 @@
 # =============================================================================
-#  08_CIauto_check.R  -  Implant-IC check: CI with vs without manual IC removal
+#  08_check_CI_noManualIC.R  -  Implant-IC check: CI with vs without manual IC removal
 #
 #  Implant ICs were removed by hand in CI recordings only (_ADJeye_ICL_MAN).
 #  A reviewer may ask whether this removal itself made CI temporal spectra
@@ -12,15 +12,15 @@
 #  is not by itself evidence against the finding.
 #
 #  Before: run the FOOOF extraction once with the CI auto files:
-#       python extract_aperiodic_EEG.py --ci-auto
-#  -> folder ...\eeganalysis\FOOOF_ADJeye_ICL_CIauto (NH files are the same)
+#       python extract_aperiodic_EEG_CI_noManualIC.py
+#  -> folder ...\eeganalysis\FOOOF_CI_noManualIC (NH files are the same)
 #
 #  Also: dose-response within CI (number of manual implant ICs vs exponent,
 #  and vs the change auto -> MAN), and CI recordings with 0 manual ICs vs NH.
-#  Output: CIauto_check_output.txt in DATA_DIR. Press "Source" in RStudio.
+#  Output: CI_noManualIC_check_output.txt in DATA_DIR. Press "Source" in RStudio.
 # =============================================================================
 DATA_DIR  <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis/FOOOF_ADJeye_ICL"
-AUTO_DIR  <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis/FOOOF_ADJeye_ICL_CIauto"
+AUTO_DIR  <- "C:/Users/A/Dropbox/OlaEEG/eeganalysis/FOOOF_CI_noManualIC"
 EXCLUDE   <- c("CI_9")
 DROP      <- c("CI_16:open")     # duplicate recording, dropped as in build_analysis_files.py
 OUTLIER_SD <- 2.5
@@ -40,7 +40,7 @@ emm_options(lmer.df = "satterthwaite", lmerTest.limit = 1e5)
 RAW <- "ALL_PATIENTS_APERIODIC_DATA_PAPER_ALIGNED.csv"
 for (f in c(file.path(DATA_DIR, RAW), file.path(AUTO_DIR, RAW)))
   if (!file.exists(f)) stop("Not found: ", f,
-                            "\nRun first: python extract_aperiodic_EEG.py --ci-auto")
+                            "\nRun first: python extract_aperiodic_EEG_CI_noManualIC.py")
 
 # Age per child, from the analysis ROI file
 find_file <- function(dir, stem) {
@@ -105,7 +105,7 @@ ic_file <- c("IC_removal_per_recording.csv",
              file.path(DATA_DIR, "IC_removal_per_recording.csv"))
 ic_file <- ic_file[file.exists(ic_file)][1]
 
-OUT_TXT <- file.path(DATA_DIR, "CIauto_check_output.txt")
+OUT_TXT <- file.path(DATA_DIR, "CI_noManualIC_check_output.txt")
 sink(OUT_TXT, split = TRUE)
 cat("Implant-IC check: CI with (MAN) vs without (auto) manual IC removal | ", format(Sys.time()), "\n")
 cat("MAN :", file.path(DATA_DIR, RAW), "\nauto:", file.path(AUTO_DIR, RAW), "\n")
