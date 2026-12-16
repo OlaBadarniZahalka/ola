@@ -1,5 +1,5 @@
 # =============================================================================
-#  aperiodic_scatter_plot.R
+#  04_scatter_plot_MELE.R
 #  Temporal exponent vs speech in noise (MELE), whole sample, per condition.
 #  Points: one per child (mean of the 4 temporal electrodes).
 #  Dashed black line: whole sample (both groups together).

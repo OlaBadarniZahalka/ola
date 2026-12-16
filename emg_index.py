@@ -20,7 +20,7 @@ Output (in <BASE_DIR>\\FOOOF_ADJeye_ICL):  EMG_index_per_channel.csv
 Run (in a terminal, in the folder with this script):
     python emg_index.py
     python emg_index.py --base-dir "C:\\Users\\A\\Dropbox\\OlaEEG\\eeganalysis"
-Then run aperiodic_main_analysis.R: section 7c uses the file when it is there.
+Then run R_analysis/01_main_analysis.R: section 7c uses the file when it is there.
 """
 import argparse
 import os

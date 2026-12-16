@@ -1,5 +1,5 @@
 # =============================================================================
-#  aperiodic_main_analysis.R   -  preferred models, one self-contained script
+#  01_main_analysis.R   -  preferred models, one self-contained script
 #
 #  Input : ROI_NAME     (one row per child x condition x ROI), e.g. APERIODIC_ALL_DATA_ROI_1.csv
 #          CH_NAME      (one row per child x condition x electrode), e.g. APERIODIC_ALL_DATA_CHANNEL_2.csv

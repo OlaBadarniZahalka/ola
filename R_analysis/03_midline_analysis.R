@@ -1,5 +1,5 @@
 # =========================================================================
-#  aperiodic_midline_analysis.R
+#  03_midline_analysis.R
 #  Aperiodic exponent at the four midline electrodes only (Fz, Cz, Pz, Oz),
 #  electrode as a random effect, exact age at testing (years, decimals) as covariate.
 #

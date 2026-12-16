@@ -1,5 +1,5 @@
 # =========================================================================
-#  aperiodic_behaviour_analysis.R
+#  02_behaviour_analysis.R
 #  Associations between the aperiodic exponent and behavioural measures,
 #  at two levels:
 #    A. ROI level      : mean exponent per child (all ROIs / temporal),

@@ -1,5 +1,5 @@
 # =============================================================================
-#  aperiodic_range_check.R  -  EMG sensitivity: FOOOF fit 1-30 Hz vs 1-40 Hz
+#  07_range_check_1-30Hz.R  -  EMG sensitivity: FOOOF fit 1-30 Hz vs 1-40 Hz
 #
 #  Muscle activity is strongest above ~30 Hz. If the temporal group difference
 #  in the exponent is neural, it should also be present when the fit stops at
