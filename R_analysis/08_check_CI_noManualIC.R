@@ -99,11 +99,12 @@ analyse <- function(d, label) {
                                           t_r$p.value[t_r$ROI == "CentroParietal"]))
 }
 
-# number of manually removed implant ICs per CI recording
-ic_file <- c("IC_removal_per_recording.csv",
-             file.path(dirname(DATA_DIR), "MatlabCodes", "R_analysis", "IC_removal_per_recording.csv"),
-             file.path(DATA_DIR, "IC_removal_per_recording.csv"))
-ic_file <- ic_file[file.exists(ic_file)][1]
+# number of manually removed implant ICs per CI recording (from IC_removal_per_recording.csv)
+IC_MANUAL <- data.frame(
+  Subject_ID = paste0("CI_", c(1:25, c(2:9, 11:25))),
+  Condition  = rep(c("closed", "open"), c(25, 23)),
+  n_manual   = c(2,1,2,1,0,1,2,1,2,1,2,2,3,2,1,1,1,2,1,0,2,2,0,0,2,     # eyes closed, CI 1-25
+                 2,2,1,0,2,1,0,2,0,2,2,0,2,1,0,2,0,1,3,1,1,0,0))      # eyes open, CI 2-9, 11-25
 
 OUT_TXT <- file.path(DATA_DIR, "CI_noManualIC_check_output.txt")
 sink(OUT_TXT, split = TRUE)
@@ -126,11 +127,8 @@ cat("CI mean exponent change MAN - auto per ROI (positive = manual removal steep
 print(both %>% group_by(ROI, Condition) %>%
         summarise(change = round(mean(E_man - E_auto), 3), n = n(), .groups = "drop") %>% as.data.frame(), row.names = FALSE)
 
-if (!is.na(ic_file)) {
-  ic <- read_csv(ic_file, show_col_types = FALSE) %>% filter(Group == "CI") %>%
-    mutate(Subject_ID = paste0("CI_", Subject),
-           Condition = ifelse(Condition == "EC", "closed", "open")) %>%
-    select(Subject_ID, Condition, n_manual)
+{
+  ic <- IC_MANUAL
   tmp <- both %>% filter(ROI == "Temporal") %>% group_by(Subject_ID, Condition) %>%
     summarise(E_man = mean(E_man), E_auto = mean(E_auto), .groups = "drop") %>%
     inner_join(ic, by = c("Subject_ID", "Condition")) %>% mutate(change = E_man - E_auto)
@@ -154,7 +152,7 @@ if (!is.na(ic_file)) {
              contrasts = list(sub = "contr.treatment"))
   cat("Difference from NH (age and condition controlled):\n")
   print(round(summary(m3)$coefficients[2:3, c(1, 2, 5)], 4))
-} else cat("\nIC_removal_per_recording.csv not found - dose-response skipped.\n")
+}
 
 cat("\nReading: residual implant artifact flattens CI spectra, so the auto fit is a",
     "conservative test. A remaining CI > NH temporal difference means the manual",
