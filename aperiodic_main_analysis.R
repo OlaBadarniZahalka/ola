@@ -38,6 +38,8 @@
 #             7a. eyes closed only (ROI level and electrode level)
 #             7b. temporal ROI, electrode level: fit error as covariate; R2 >= .95;
 #                 without NH eyes-open recordings with heavy EMG
+#             7c. direct EMG index per channel (EMG_index_per_channel.csv from
+#                 emg_index.py): as covariate, and without heavy-EMG channels
 #
 #  8. ROBUSTNESS: permutation test (group labels shuffled between children) and
 #             bootstrap (children resampled with replacement within group) of the
@@ -394,6 +396,60 @@ if (exists("ch")) {
     emg_check(tcl, "Eyes closed + fit error as covariate", " + Fit_error", conds = FALSE),
     emg_check(tcl %>% filter(R_squared >= .95), "Eyes closed + R2 >= .95", conds = FALSE))
   print(emg_tab, row.names = FALSE)
+
+  # ---- 7c. Direct muscle (EMG) index per channel (file from emg_index.py) ----
+  # EMG_HF        log10 power 30-40 Hz
+  # EMG_HF_excess EMG_HF minus the same recording's midline (Cz, CPz, Pz)
+  # EMG_burst     log10(95th percentile / median) of per-epoch 30-40 Hz power
+  # Channels with heavy EMG: index above median + 3 MAD of all temporal channels
+  # (both groups pooled, so the rule does not depend on group).
+  emg_file <- find_file(DATA_DIR, "EMG_index_per_channel")
+  if (is.na(emg_file)) {
+    cat("\n7c. EMG index file not found (run emg_index.py) - skipped\n")
+  } else {
+    cat("\n---- 7c. Direct EMG index (", basename(emg_file), ") ----\n", sep = "")
+    emg <- read_csv(emg_file, show_col_types = FALSE) %>%
+      select(Subject_ID, Condition, Channel, EMG_HF, EMG_HF_excess, EMG_burst)
+    te <- tmp %>% mutate(Subject_ID = as.character(Subject_ID), Condition = as.character(Condition),
+                         Channel = as.character(Channel)) %>%
+      inner_join(emg, by = c("Subject_ID", "Condition", "Channel")) %>%
+      mutate(Subject_ID = factor(Subject_ID), Channel = factor(Channel),
+             Group = factor(Group, levels = c("NH", "CI")),
+             Condition = factor(Condition, levels = c("closed", "open")))
+    cat("Temporal channels matched:", nrow(te), "of", nrow(tmp), "\n")
+    cat("\nEMG indices in temporal channels, median per group x condition:\n")
+    print(te %>% group_by(Condition, Group) %>%
+            summarise(across(c(EMG_HF, EMG_HF_excess, EMG_burst), ~ round(median(.x), 3)),
+                      n = n(), .groups = "drop"), row.names = FALSE)
+    cat("\nGroup difference in each EMG index (temporal, LMM):\n")
+    for (v in c("EMG_HF", "EMG_HF_excess", "EMG_burst")) {
+      m <- suppressMessages(lmer(as.formula(paste(v, "~ Group * Condition + (1 | Subject_ID) + (1 | Channel)")), data = te))
+      e <- summary(pairs(emmeans(m, ~ Group | Condition), reverse = TRUE))
+      cat(sprintf("  %-14s CI - NH: closed %.3f (p = %.3f), open %.3f (p = %.3f)\n", v,
+                  e$estimate[1], e$p.value[1], e$estimate[2], e$p.value[2]))
+    }
+    cat("Correlation of exponent with each index (temporal channels):\n")
+    print(round(cor(te$Exponent, te[, c("EMG_HF", "EMG_HF_excess", "EMG_burst")]), 2))
+    heavy <- function(x) x > median(x) + 3 * mad(x)
+    te <- te %>% mutate(heavy = heavy(EMG_HF_excess) | heavy(EMG_burst))
+    cat(sprintf("Channels with heavy EMG (> median + 3 MAD): NH %d of %d, CI %d of %d\n",
+                sum(te$heavy & te$Group == "NH"), sum(te$Group == "NH"),
+                sum(te$heavy & te$Group == "CI"), sum(te$Group == "CI")))
+    tec <- te %>% filter(Condition == "closed")
+    emg_tab2 <- rbind(
+      emg_check(te, "Both conditions (matched channels)"),
+      emg_check(te, "+ EMG_HF_excess", " + EMG_HF_excess"),
+      emg_check(te, "+ EMG_burst", " + EMG_burst"),
+      emg_check(te, "+ EMG_HF_excess + EMG_burst", " + EMG_HF_excess + EMG_burst"),
+      emg_check(te %>% filter(!heavy), "Without heavy-EMG channels"),
+      emg_check(tec, "Eyes closed", conds = FALSE),
+      emg_check(tec, "Eyes closed + EMG_HF_excess + EMG_burst", " + EMG_HF_excess + EMG_burst", conds = FALSE),
+      emg_check(tec %>% filter(!heavy), "Eyes closed, without heavy-EMG channels", conds = FALSE))
+    print(emg_tab2, row.names = FALSE)
+    cat("Note: EMG_HF and EMG_HF_excess partly reflect the aperiodic slope itself, so as\n",
+        "covariates they can also remove true neural differences (conservative check).\n",
+        "EMG_burst is the index least tied to the exponent.\n")
+  }
 }
 
 # =============================================================================
