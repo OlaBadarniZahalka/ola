@@ -32,6 +32,7 @@
 | 06 | `06_IC_removal_comparison.R` | מספר הרכיבים שהוסרו ושניות נתונים נקיים לפי קבוצה + בדיקה שהם לא מסבירים את האפקט | `IC_removal_comparison_output.txt` |
 | 07 | `07_range_check_1-30Hz.R` | השוואת התאמת FOOOF 1–30 Hz מול 1–40 Hz (בדיקת EMG) | `range_check_output.txt` |
 | 08 | `08_check_CI_noManualIC.R` | CI בלי הסרה ידנית של רכיבי שתל מול NH (דורש `python extract_aperiodic_EEG_CI_noManualIC.py`) | `CI_noManualIC_check_output.txt` |
+| 09 | `09_QC_outliers_interpolation.R` | אינטרפולציה וסינון חריגים (robust z בפייתון, SD2.5 ב-R) לפי קבוצה + המודל הראשי בכל צירוף ובלי ערוצים מאונטרפלים (דורש `MADE_report_0145.csv` ב-MatlabCodes) | `QC_outliers_interpolation_output.txt` |
 
 ## הגדרות עיקריות (בראש 01)
 - `EXCLUDE <- c("CI_9")` – ילד שהוצא מכל הניתוחים.
