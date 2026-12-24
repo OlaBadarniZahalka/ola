@@ -3,11 +3,11 @@
 %                      eyes closed and eyes open, SAME pipeline for both groups
 %
 %  Steps (identical for every child):
-%   1. Start from <id>_eeg_<cond>[_CI]_shifted_ds_ucbip.set (before any filter)
+%   1. Start from <id>_eeg_<cond>[_CI]_ucbip_hlpfilt0145.set (script1: 500 Hz,
+%      pop_eegfiltnew 0.1-45 Hz, flat pass-band up to ~44.9 Hz)
 %   2. Keep the 26 scalp channels; add standard 10-05 locations if missing
-%   3. Filter for analysis: high-pass 0.5 Hz, low-pass with pass-band up to
-%      45 Hz and stop-band from 50 Hz (also removes 50 Hz line noise)
-%      -> FOOOF can then be fitted 1-40 Hz without touching the filter roll-off
+%   3. No extra filter (the 0.1-45 Hz filter is already applied)
+%      -> FOOOF can be fitted 1-40 Hz without touching the filter roll-off
 %   4. VERY CONSERVATIVE bad-channel detection (clean_rawdata, channel
 %      criteria only; no data cleaning, no ASR). Bad channels are only
 %      removed here and interpolated AFTER ICA.
@@ -44,19 +44,22 @@ STAGE    = 'auto';          % 'auto' or 'manual'
 TEST_ONLY = {};             % e.g. {'NH','closed',2; 'CI','closed',2}  ({} = all)
 SKIP_DONE = true;           % skip children whose output file already exists
 
+% Input = the files made by script1_importrawdata_filter_0145.m
+% (500 Hz, pop_eegfiltnew(EEG, 0.1, 45)). No extra filtering here.
+NH_IDS = [2 3 4 6 7 9 10 11 12 13 15 16 17 18 19 20 21 22 23 24 25 26 28 29 30 31 32];
 % group, condition, folder, subject ids, input file name (%d = id)
 SETS = {
-  'NH', 'closed', 'eeg_close_eye', 2:32, '%d_eeg_close_shifted_ds_ucbip.set'
-  'CI', 'closed', 'eeg_close_CI',  1:25, '%d_eeg_close_CI_shifted_ds_ucbip.set'
-  'NH', 'open',   'eeg_open_eye',  2:32, '%d_eeg_open_shifted_ds_ucbip.set'
-  'CI', 'open',   'eeg_open_CI',   1:25, '%d_eeg_open_CI_shifted_ds_ucbip.set'
+  'NH', 'closed', 'eeg_close_eye', NH_IDS, '%d_eeg_close_ucbip_hlpfilt0145.set'
+  'CI', 'closed', 'eeg_close_CI',  1:25,   '%d_eeg_close_CI_ucbip_hlpfilt0145.set'
+  'NH', 'open',   'eeg_open_eye',  NH_IDS, '%d_eeg_open_ucbip_hlpfilt0145.set'
+  'CI', 'open',   'eeg_open_CI',   1:25,   '%d_eeg_open_CI_ucbip_hlpfilt0145.set'
 };
 
 CHANNELS = {'Fp1','Fp2','F7','F3','Fz','F4','F8','FT7','FC3','FCz','FC4','FT8', ...
             'T7','C3','Cz','C4','T8','CP3','CPz','CP4','P3','Pz','P4','O1','Oz','O2'};
 
 % filters
-HP_HZ      = 0.5;     % analysis high-pass (-6 dB point)
+HP_HZ      = [];      % [] = input already filtered 0.1-45 Hz (script1). Set e.g. 0.5 to re-filter
 LP_CUTOFF  = 47.5;    % low-pass -6 dB point
 LP_TRANS   = 5;       % transition 45-50 Hz -> flat pass-band up to 45 Hz
 ICA_HP_HZ  = 1;       % high-pass of the copy used only to compute ICA
@@ -110,7 +113,7 @@ for s = 1:size(SETS, 1)
         end
         sub_dir = fullfile(BASE_DIR, folder, num2str(id));
         in_name = sprintf(pat, id);
-        base    = strrep(in_name, '_shifted_ds_ucbip.set', '');
+        base    = strrep(in_name, '_ucbip_hlpfilt0145.set', '');
         ica_name   = [base '_v3_ica.set'];
         clean_name = [base '_v3_clean.set'];
         tag = sprintf('%s %s %d', grp, cond, id);
@@ -209,9 +212,11 @@ function EEG = run_auto(sub_dir, in_name, CHANNELS, HP_HZ, LP_CUTOFF, LP_TRANS, 
     full_locs = EEG.chanlocs;
 
     % --- 3. analysis filter ----------------------------------------------
-    EEG = pop_eegfiltnew(EEG, 'locutoff', HP_HZ);
-    ord = 2 * ceil(3.3 * EEG.srate / LP_TRANS / 2);           % Hamming window
-    EEG = pop_eegfiltnew(EEG, 'hicutoff', LP_CUTOFF, 'filtorder', ord);
+    if ~isempty(HP_HZ)       % only if you want to re-filter (default: no)
+        EEG = pop_eegfiltnew(EEG, 'locutoff', HP_HZ);
+        ord = 2 * ceil(3.3 * EEG.srate / LP_TRANS / 2);       % Hamming window
+        EEG = pop_eegfiltnew(EEG, 'hicutoff', LP_CUTOFF, 'filtorder', ord);
+    end
 
     % --- 4. very conservative bad channels -------------------------------
     EEGc = pop_clean_rawdata(EEG, 'FlatlineCriterion', FLAT_SEC, 'ChannelCriterion', CHAN_CORR, ...
