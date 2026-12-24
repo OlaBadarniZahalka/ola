@@ -70,9 +70,23 @@ FILE_NAMES = {
 # differently), fall back to any "<id>_*_ICA_Corr.set" in that subject folder.
 FALLBACK_PATTERN = "{id}_*_ICA_Corr.set"
 
+# ---- NEW PIPELINE (Dec 2026): 0.1-45 Hz filter, MADE, automatic ADJUST (eye) +
+# ICLabel removal in BOTH groups, then manual removal of CI-artifact components
+# in CI children only ("_MAN"). Run with:  python extract_aperiodic_EEG.py --pipeline v2
+FILE_NAMES_V2 = {
+    ("CI", "closed"): "{id}_eeg_close_CI_ucbip_hlpfilt0145_ADJeye_ICL_MAN.set",
+    ("NH", "closed"): "{id}_eeg_close_ucbip_hlpfilt0145_ADJeye_ICL.set",
+    ("CI", "open"):   "{id}_eeg_open_CI_ucbip_hlpfilt0145_ADJeye_ICL_MAN.set",
+    ("NH", "open"):   "{id}_eeg_open_ucbip_hlpfilt0145_ADJeye_ICL.set",
+}
+FALLBACK_PATTERN_V2 = {"CI": "{id}_*hlpfilt0145_ADJeye_ICL_MAN.set",
+                       "NH": "{id}_*hlpfilt0145_ADJeye_ICL.set"}
+
 OUTPUT_FILE = "ALL_PATIENTS_APERIODIC_DATA_PAPER_ALIGNED.csv"
 SUBJECT_MEAN_FILE = "ALL_PATIENTS_APERIODIC_SUBJECT_MEAN.csv"
 SAVE_QC_PLOTS = True
+FALLBACK_PATTERN_GROUP = None   # set by --pipeline v2
+PSD_SUFFIX = ""                 # "_v2" for --pipeline v2
 
 # =============================================================================
 # 2. CHANNELS
@@ -103,6 +117,13 @@ FOOOF_SETTINGS = dict(
 
 BANDS = {"Theta": (4, 8), "Alpha": (8, 13), "Beta": (13, 20)}   # low beta, as in recent paediatric FOOOF studies
 
+# Settings for the 0.1-45 Hz data (--pipeline v2). The fit stays below the
+# 45 Hz low-pass roll-off; check the filter's passband edge in EEG.history
+# before widening it to 1-40 Hz.
+FREQ_RANGE_V2 = [1, 35]
+BANDS_V2 = {"Theta": (4, 8), "Alpha": (8, 13), "Beta": (13, 20),   # low beta
+            "BetaFull": (13, 30)}
+
 # QC thresholds (rows failing these get QC_ok = False)
 MIN_R2 = 0.80
 MAX_ERROR = 0.15
@@ -120,7 +141,7 @@ def subject_id_from_path(path):
     return m.group(1) if m else os.path.splitext(os.path.basename(path))[0]
 
 
-def find_files(folder, ids, name_template):
+def find_files(folder, ids, name_template, fallback=None):
     r"""One file per subject: <folder>\<id>\<exact name>.
     Only the subject folder itself is searched (not 'graph' etc.)."""
     files = []
@@ -130,7 +151,7 @@ def find_files(folder, ids, name_template):
         if os.path.isfile(exact):
             files.append(exact)
             continue
-        hits = sorted(glob.glob(os.path.join(sub_dir, FALLBACK_PATTERN.format(id=sid))),
+        hits = sorted(glob.glob(os.path.join(sub_dir, (fallback or FALLBACK_PATTERN).format(id=sid))),
                       key=os.path.getmtime)
         if hits:
             print(f"  [NOTE] subject {sid}: exact name not found, using "
@@ -288,7 +309,7 @@ def main_psd(base_dir):
                 rows.extend(psd_rows(path, group, cond))
             except Exception as e:
                 print(f"  [ERROR] {e}")
-    out = safe_to_csv(pd.DataFrame(rows), os.path.join(base_dir, PSD_FILE))
+    out = safe_to_csv(pd.DataFrame(rows), os.path.join(base_dir, PSD_FILE.replace(".csv", PSD_SUFFIX + ".csv")))
     print(f"\n[DONE] power spectra saved: {out}  ({len(rows)} channel spectra)")
 
 
@@ -309,7 +330,7 @@ def safe_to_csv(df, path):
 # =============================================================================
 def main(base_dir):
     save_dir = base_dir
-    qc_dir = os.path.join(save_dir, "FOOOF_QC")
+    qc_dir = os.path.join(save_dir, "FOOOF_QC" + PSD_SUFFIX)
     os.makedirs(qc_dir, exist_ok=True)
 
     all_rows = []
@@ -317,7 +338,8 @@ def main(base_dir):
         folder = os.path.join(base_dir, sub)
         print(f"\n===== {group} / eyes {cond}: {folder} =====")
         ids = list(SUBJECT_IDS[group])
-        files = find_files(folder, ids, FILE_NAMES[(group, cond)])
+        files = find_files(folder, ids, FILE_NAMES[(group, cond)],
+                           FALLBACK_PATTERN_GROUP.get(group) if FALLBACK_PATTERN_GROUP else None)
         print(f"  {len(files)} / {len(ids)} subject files found")
         if not files:
             print("  [WARN] no files found - check the folder name / FILE_NAMES")
@@ -364,9 +386,21 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-dir", default=BASE_DIR,
                     help="folder that contains eeg_close_CI, eeg_close_eye, ...")
+    ap.add_argument("--pipeline", choices=["v1", "v2"], default="v1",
+                    help="v1 = old 0.1-30 Hz ICA_Corr files; v2 = new 0.1-45 Hz "
+                         "ADJeye_ICL (NH) / ADJeye_ICL_MAN (CI) files")
     ap.add_argument("--psd-only", action="store_true",
                     help="only save the power spectra (ALL_PATIENTS_PSD.csv), no FOOOF")
     args = ap.parse_args()
+    if args.pipeline == "v2":
+        FILE_NAMES = FILE_NAMES_V2
+        FALLBACK_PATTERN_GROUP = FALLBACK_PATTERN_V2
+        FREQ_RANGE = FREQ_RANGE_V2
+        BANDS = BANDS_V2
+        OUTPUT_FILE = OUTPUT_FILE.replace(".csv", "_v2.csv")
+        SUBJECT_MEAN_FILE = SUBJECT_MEAN_FILE.replace(".csv", "_v2.csv")
+        PSD_SUFFIX = "_v2"
+        print(f"[v2] fit {FREQ_RANGE} Hz, bands {BANDS}")
     if args.psd_only:
         main_psd(args.base_dir)
     else:
