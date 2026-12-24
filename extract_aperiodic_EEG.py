@@ -82,6 +82,17 @@ FILE_NAMES_V2 = {
 FALLBACK_PATTERN_V2 = {"CI": "{id}_*hlpfilt0145_ADJeye_ICL_MAN.set",
                        "NH": "{id}_*hlpfilt0145_ADJeye_ICL.set"}
 
+# ---- v3: files made by preprocess_v3.m (same pipeline for CI and NH;
+# pass-band up to 45 Hz) -> FOOOF 1-40 Hz.  python extract_aperiodic_EEG.py --pipeline v3
+FILE_NAMES_V3 = {
+    ("CI", "closed"): "{id}_eeg_close_CI_v3_clean.set",
+    ("NH", "closed"): "{id}_eeg_close_v3_clean.set",
+    ("CI", "open"):   "{id}_eeg_open_CI_v3_clean.set",
+    ("NH", "open"):   "{id}_eeg_open_v3_clean.set",
+}
+FALLBACK_PATTERN_V3 = {"CI": "{id}_*_v3_clean.set", "NH": "{id}_*_v3_clean.set"}
+FREQ_RANGE_V3 = [1, 40]
+
 OUTPUT_FILE = "ALL_PATIENTS_APERIODIC_DATA_PAPER_ALIGNED.csv"
 SUBJECT_MEAN_FILE = "ALL_PATIENTS_APERIODIC_SUBJECT_MEAN.csv"
 SAVE_QC_PLOTS = True
@@ -386,9 +397,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-dir", default=BASE_DIR,
                     help="folder that contains eeg_close_CI, eeg_close_eye, ...")
-    ap.add_argument("--pipeline", choices=["v1", "v2"], default="v1",
-                    help="v1 = old 0.1-30 Hz ICA_Corr files; v2 = new 0.1-45 Hz "
-                         "ADJeye_ICL (NH) / ADJeye_ICL_MAN (CI) files")
+    ap.add_argument("--pipeline", choices=["v1", "v2", "v3"], default="v1",
+                    help="v1 = old 0.1-30 Hz ICA_Corr files; v2 = 0.1-45 Hz "
+                         "ADJeye_ICL (NH) / ADJeye_ICL_MAN (CI) files; "
+                         "v3 = *_v3_clean.set from preprocess_v3.m (fit 1-40 Hz)")
     ap.add_argument("--psd-only", action="store_true",
                     help="only save the power spectra (ALL_PATIENTS_PSD.csv), no FOOOF")
     args = ap.parse_args()
@@ -401,6 +413,15 @@ if __name__ == "__main__":
         SUBJECT_MEAN_FILE = SUBJECT_MEAN_FILE.replace(".csv", "_v2.csv")
         PSD_SUFFIX = "_v2"
         print(f"[v2] fit {FREQ_RANGE} Hz, bands {BANDS}")
+    elif args.pipeline == "v3":
+        FILE_NAMES = FILE_NAMES_V3
+        FALLBACK_PATTERN_GROUP = FALLBACK_PATTERN_V3
+        FREQ_RANGE = FREQ_RANGE_V3
+        BANDS = BANDS_V2
+        OUTPUT_FILE = OUTPUT_FILE.replace(".csv", "_v3.csv")
+        SUBJECT_MEAN_FILE = SUBJECT_MEAN_FILE.replace(".csv", "_v3.csv")
+        PSD_SUFFIX = "_v3"
+        print(f"[v3] fit {FREQ_RANGE} Hz, bands {BANDS}")
     if args.psd_only:
         main_psd(args.base_dir)
     else:
